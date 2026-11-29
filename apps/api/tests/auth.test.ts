@@ -94,20 +94,22 @@ test("Master Owner Security PIN accepts only 6 to 12 decimal digits", () => {
 test("Owner action grant is bound to its scope and consumed once", async () => {
   let consumed = false;
   const grantParams: unknown[][] = [];
-  const poolStub = {
-    query: async (sql: string, params?: unknown[]) => {
-      if (sql.includes("FROM auth_sessions s")) {
-        return { rows: [{ id: "owner-1", email: "owner@example.com", display_name: "Owner", role: "master_owner" }], rowCount: 1 };
-      }
-      if (sql.includes("UPDATE auth_sessions SET last_seen_at")) return { rows: [], rowCount: 1 };
-      if (sql.includes("UPDATE owner_action_grants")) {
-        grantParams.push(params ?? []);
-        if (consumed) return { rows: [], rowCount: 0 };
-        consumed = true;
-        return { rows: [{ id: "grant-1" }], rowCount: 1 };
-      }
-      return { rows: [], rowCount: 1 };
+  const query = async (sql: string, params?: unknown[]) => {
+    if (sql.includes("FROM auth_sessions s")) {
+      return { rows: [{ id: "owner-1", email: "owner@example.com", display_name: "Owner", role: "master_owner" }], rowCount: 1 };
     }
+    if (sql.includes("SELECT id FROM auth_sessions")) return { rows: [{ id: "session-1" }], rowCount: 1 };
+    if (sql.includes("UPDATE owner_action_grants")) {
+      grantParams.push(params ?? []);
+      if (consumed) return { rows: [], rowCount: 0 };
+      consumed = true;
+      return { rows: [{ id: "grant-1" }], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 1 };
+  };
+  const poolStub = {
+    query,
+    connect: async () => ({ query, release: () => undefined })
   } as unknown as Pool;
   const request = {
     headers: { cookie: "fc_session=session-token; fc_owner_action=one-time-token" }
@@ -122,19 +124,22 @@ test("Owner action grant is bound to its scope and consumed once", async () => {
 });
 
 test("Owner action grant cannot be consumed for a different scope", async () => {
-  const poolStub = {
-    query: async (sql: string) => {
-      if (sql.includes("FROM auth_sessions s")) {
-        return { rows: [{ id: "owner-1", email: "owner@example.com", display_name: "Owner", role: "master_owner" }], rowCount: 1 };
-      }
-      if (sql.includes("UPDATE owner_action_grants")) return { rows: [], rowCount: 0 };
-      return { rows: [], rowCount: 1 };
+  const query = async (sql: string) => {
+    if (sql.includes("FROM auth_sessions s")) {
+      return { rows: [{ id: "owner-1", email: "owner@example.com", display_name: "Owner", role: "master_owner" }], rowCount: 1 };
     }
+    if (sql.includes("SELECT id FROM auth_sessions")) return { rows: [{ id: "session-1" }], rowCount: 1 };
+    if (sql.includes("UPDATE owner_action_grants")) return { rows: [], rowCount: 0 };
+    return { rows: [], rowCount: 1 };
+  };
+  const poolStub = {
+    query,
+    connect: async () => ({ query, release: () => undefined })
   } as unknown as Pool;
   const request = {
     headers: { cookie: "fc_session=session-token; fc_owner_action=one-time-token" }
   } as unknown as import("fastify").FastifyRequest;
-  const reply = { header: () => reply } as unknown as import("fastify").FastifyReply;
+  const reply = { header: () => undefined } as unknown as import("fastify").FastifyReply;
 
   assert.equal(await consumeOwnerActionGrant(poolStub, request, reply, "billing.manage"), false);
 });
