@@ -253,3 +253,90 @@ test("invitation acceptance rejects accounts with an existing membership record"
     await app.close();
   }
 });
+
+
+function dataGrantPool() {
+  const statements: Array<{ sql: string; params?: unknown[] }> = [];
+  const pool = {
+    query: async (sql: string) => sql.includes("FROM auth_sessions s")
+      ? { rows: [{ id: USER_ID, email: "individual@example.com", display_name: "Individual", role: null }], rowCount: 1 }
+      : { rows: [], rowCount: 1 },
+    connect: async () => ({
+      query: async (sql: string, params?: unknown[]) => {
+        statements.push({ sql, params });
+        if (sql.includes("SELECT id FROM organizations")) return { rows: [{ id: "50000000-0000-4000-8000-000000000001" }], rowCount: 1 };
+        if (sql.includes("INSERT INTO data_access_grants")) return { rows: [{ id: "60000000-0000-4000-8000-000000000001", granted_at: "2026-11-29T12:00:00Z", expires_at: null }], rowCount: 1 };
+        if (sql.includes("UPDATE data_access_grants")) return { rows: [{ id: "60000000-0000-4000-8000-000000000001", organization_id: "50000000-0000-4000-8000-000000000001" }], rowCount: 1 };
+        return { rows: [], rowCount: 1 };
+      },
+      release: () => undefined
+    })
+  } as unknown as Pool;
+  return { pool, statements };
+}
+
+test("individual explicitly grants an organization access to a named resource and purpose", async () => {
+  const stub = dataGrantPool();
+  const app = await appFor(stub.pool);
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/data-access-grants",
+      headers: { cookie: "fc_session=valid-session-token" },
+      payload: {
+        organizationId: "50000000-0000-4000-8000-000000000001",
+        resourceType: "resume",
+        resourceId: "70000000-0000-4000-8000-000000000001",
+        purpose: "Consider me for the Senior Recruiter vacancy"
+      }
+    });
+    assert.equal(response.statusCode, 201);
+    const insert = stub.statements.find(x => x.sql.includes("INSERT INTO data_access_grants"));
+    assert.ok(insert);
+    assert.equal(insert?.params?.[0], USER_ID);
+    assert.equal(insert?.params?.[4], "Consider me for the Senior Recruiter vacancy");
+  } finally {
+    await app.close();
+  }
+});
+
+test("individual can revoke only their own data access grant", async () => {
+  const stub = dataGrantPool();
+  const app = await appFor(stub.pool);
+  try {
+    const response = await app.inject({
+      method: "DELETE",
+      url: "/data-access-grants/60000000-0000-4000-8000-000000000001",
+      headers: { cookie: "fc_session=valid-session-token" }
+    });
+    assert.equal(response.statusCode, 200);
+    const update = stub.statements.find(x => x.sql.includes("UPDATE data_access_grants"));
+    assert.ok(update);
+    assert.deepEqual(update?.params, ["60000000-0000-4000-8000-000000000001", USER_ID]);
+  } finally {
+    await app.close();
+  }
+});
+
+test("data access grant endpoint rejects caller-supplied ownership fields", async () => {
+  const stub = dataGrantPool();
+  const app = await appFor(stub.pool);
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/data-access-grants",
+      headers: { cookie: "fc_session=valid-session-token" },
+      payload: {
+        organizationId: "50000000-0000-4000-8000-000000000001",
+        resourceType: "resume",
+        resourceId: "70000000-0000-4000-8000-000000000001",
+        purpose: "Recruitment review",
+        individualUserId: "00000000-0000-4000-8000-000000000099"
+      }
+    });
+    assert.equal(response.statusCode, 400);
+    assert.equal(stub.statements.length, 0);
+  } finally {
+    await app.close();
+  }
+});
