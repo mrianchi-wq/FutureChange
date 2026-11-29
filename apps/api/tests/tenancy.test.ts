@@ -130,3 +130,126 @@ test("organization type and name are validated before writes", async () => {
     await app.close();
   }
 });
+
+
+const WORKSPACE_ID = "30000000-0000-4000-8000-000000000001";
+function invitationPool(options: { role?: string; invitedEmail?: string; authorized?: boolean } = {}) {
+  const statements: Array<{ sql: string; params?: unknown[] }> = [];
+  const pool = {
+    query: async (sql: string) => {
+      if (sql.includes("FROM auth_sessions s")) {
+        return { rows: [{ id: USER_ID, email: "owner@example.com", display_name: "Owner", role: null }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 1 };
+    },
+    connect: async () => ({
+      query: async (sql: string, params?: unknown[]) => {
+        statements.push({ sql, params });
+        if (sql.includes("SELECT m.role")) {
+          return options.authorized === false
+            ? { rows: [], rowCount: 0 }
+            : { rows: [{ role: options.role ?? "owner" }], rowCount: 1 };
+        }
+        if (sql.includes("SELECT 1 FROM workspace_memberships")) return { rows: [], rowCount: 0 };
+        if (sql.includes("INSERT INTO workspace_invitations")) {
+          return { rows: [{ id: "40000000-0000-4000-8000-000000000001", expires_at: "2026-12-06T12:00:00.000Z" }], rowCount: 1 };
+        }
+        if (sql.includes("SELECT id, workspace_id, invited_email")) {
+          return options.invitedEmail === "other@example.com"
+            ? { rows: [{ id: "40000000-0000-4000-8000-000000000001", workspace_id: WORKSPACE_ID, invited_email: "other@example.com", invited_role: "member" }], rowCount: 1 }
+            : { rows: [{ id: "40000000-0000-4000-8000-000000000001", workspace_id: WORKSPACE_ID, invited_email: "owner@example.com", invited_role: "member" }], rowCount: 1 };
+        }
+        if (sql.includes("SELECT status FROM workspace_memberships")) return { rows: [], rowCount: 0 };
+        return { rows: [], rowCount: 1 };
+      },
+      release: () => undefined
+    })
+  } as unknown as Pool;
+  return { pool, statements };
+}
+
+test("workspace owner creates a hashed-token email-bound invitation", async () => {
+  const stub = invitationPool();
+  const app = await appFor(stub.pool);
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: `/workspaces/${WORKSPACE_ID}/invitations`,
+      headers: { cookie: "fc_session=valid-session-token" },
+      payload: { email: "New.Member@example.com", role: "member" }
+    });
+    assert.equal(response.statusCode, 201);
+    const body = response.json();
+    assert.equal(body.invitation.email, "new.member@example.com");
+    assert.equal(body.invitation.token.length, 64);
+    assert.equal(body.delivery.includes("Email delivery is not configured."), true);
+    const insert = stub.statements.find(x => x.sql.includes("INSERT INTO workspace_invitations"));
+    assert.ok(insert);
+    assert.notEqual(insert?.params?.[4], body.invitation.token);
+    assert.equal(insert?.params?.[1], "new.member@example.com");
+    assert.equal(insert?.params?.[2], "member");
+  } finally {
+    await app.close();
+  }
+});
+
+test("workspace admin cannot invite another admin", async () => {
+  const stub = invitationPool({ role: "admin" });
+  const app = await appFor(stub.pool);
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: `/workspaces/${WORKSPACE_ID}/invitations`,
+      headers: { cookie: "fc_session=valid-session-token" },
+      payload: { email: "new.admin@example.com", role: "admin" }
+    });
+    assert.equal(response.statusCode, 403);
+    assert.equal(stub.statements.some(x => x.sql.includes("INSERT INTO workspace_invitations")), false);
+  } finally {
+    await app.close();
+  }
+});
+
+test("invitation acceptance requires the authenticated account email to match", async () => {
+  const stub = invitationPool({ invitedEmail: "other@example.com" });
+  const app = await appFor(stub.pool);
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/workspace-invitations/accept",
+      headers: { cookie: "fc_session=valid-session-token" },
+      payload: { token: "a".repeat(64) }
+    });
+    assert.equal(response.statusCode, 404);
+    assert.equal(stub.statements.some(x => x.sql.includes("INSERT INTO workspace_memberships")), false);
+  } finally {
+    await app.close();
+  }
+});
+
+test("invitation acceptance rejects accounts with an existing membership record", async () => {
+  const stub = invitationPool();
+  const originalConnect = stub.pool.connect.bind(stub.pool);
+  (stub.pool as unknown as { connect: () => Promise<PoolClient> }).connect = async () => {
+    const client = await originalConnect();
+    const originalQuery = client.query.bind(client);
+    (client as unknown as { query: typeof client.query }).query = async (sql: string, params?: unknown[]) => {
+      if (sql.includes("SELECT status FROM workspace_memberships")) return { rows: [{ status: "revoked" }], rowCount: 1 } as never;
+      return originalQuery(sql, params);
+    };
+    return client;
+  };
+  const app = await appFor(stub.pool);
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/workspace-invitations/accept",
+      headers: { cookie: "fc_session=valid-session-token" },
+      payload: { token: "b".repeat(64) }
+    });
+    assert.equal(response.statusCode, 409);
+    assert.equal(stub.statements.some(x => x.sql.includes("UPDATE workspace_invitations SET accepted_at")), false);
+  } finally {
+    await app.close();
+  }
+});
