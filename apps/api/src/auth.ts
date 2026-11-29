@@ -488,6 +488,9 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
       if (!owner) return reply.code(401).send({ error: "Authentication required." });
       if (owner.role !== "master_owner") return reply.code(403).send({ error: "Master Owner access required." });
 
+      // A failed or locked verification must never leave an older grant cookie
+      // available for accidental use by a later sensitive request.
+      clearOwnerActionCookie(reply);
       const result = await pool.query<{ pin_hash: string; failed_attempts: number; locked_until: Date | null }>(
         "SELECT pin_hash, failed_attempts, locked_until FROM owner_security_credentials WHERE user_id = $1",
         [owner.id]
@@ -529,6 +532,12 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
       await pool.query(
         "DELETE FROM owner_action_grants WHERE user_id = $1 AND (expires_at <= now() OR consumed_at IS NOT NULL)",
         [owner.id]
+      );
+      // Keep only one outstanding authorization for this owner session. This
+      // prevents an older still-valid cookie from surviving a new PIN check.
+      await pool.query(
+        "DELETE FROM owner_action_grants WHERE user_id = $1 AND session_token_hash = $2 AND consumed_at IS NULL",
+        [owner.id, digest(sessionToken)]
       );
       await pool.query(
         `INSERT INTO owner_action_grants (user_id, session_token_hash, token_hash, scope, expires_at)
