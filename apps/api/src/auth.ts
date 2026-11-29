@@ -10,6 +10,7 @@ const PASSWORD_MAX_BYTES = 128;
 
 type AuthBody = { email: string; password: string };
 type OwnerSetupBody = AuthBody & { displayName: string; setupToken: string };
+type SecurityPinBody = { pin: string; confirmPin?: string };
 type SessionUser = {
   id: string;
   email: string;
@@ -23,6 +24,10 @@ function normalizeEmail(value: string): string {
 
 function validEmail(value: string): boolean {
   return value.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
+function validSecurityPin(value: string): boolean {
+  return /^\\d{6,12}$/.test(value);
 }
 
 function validPassword(value: string): boolean {
@@ -293,6 +298,124 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
       return reply.send({
         user: { id: account.id, email: account.email, displayName: account.display_name, role: account.role }
       });
+    }
+  );
+
+  app.post<{ Body: SecurityPinBody }>(
+    "/auth/owner/security-pin/setup",
+    {
+      config: { rateLimit: { max: 5, timeWindow: "15 minutes" } },
+      schema: {
+        body: {
+          type: "object",
+          additionalProperties: false,
+          required: ["pin", "confirmPin"],
+          properties: {
+            pin: { type: "string", minLength: 6, maxLength: 12, pattern: "^[0-9]+$" },
+            confirmPin: { type: "string", minLength: 6, maxLength: 12, pattern: "^[0-9]+$" }
+          }
+        }
+      }
+    },
+    async (request, reply) => {
+      const owner = await loadSession(pool, request);
+      if (!owner) return reply.code(401).send({ error: "Authentication required." });
+      if (owner.role !== "master_owner") return reply.code(403).send({ error: "Master Owner access required." });
+      if (!validSecurityPin(request.body.pin) || request.body.pin !== request.body.confirmPin) {
+        return reply.code(400).send({ error: "PINs must match and contain 6 to 12 digits." });
+      }
+
+      const pinHash = await argon2.hash(request.body.pin, {
+        type: argon2.argon2id,
+        memoryCost: 19456,
+        timeCost: 2,
+        parallelism: 1
+      });
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const inserted = await client.query(
+          "INSERT INTO owner_security_credentials (user_id, pin_hash) VALUES ($1, $2) ON CONFLICT (user_id) DO NOTHING RETURNING user_id",
+          [owner.id, pinHash]
+        );
+        if (!inserted.rowCount) {
+          await client.query("ROLLBACK");
+          return reply.code(409).send({ error: "Master Owner Security PIN is already configured." });
+        }
+        await client.query(
+          "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'owner.security_pin.created', 'user', $1, 'success')",
+          [owner.id]
+        );
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK");
+        app.log.error({ err: error }, "Owner Security PIN setup failed");
+        return reply.code(500).send({ error: "Security PIN setup could not be completed." });
+      } finally {
+        client.release();
+      }
+      return reply.code(201).send({ configured: true });
+    }
+  );
+
+  app.post<{ Body: SecurityPinBody }>(
+    "/auth/owner/security-pin/verify",
+    {
+      config: { rateLimit: { max: 5, timeWindow: "15 minutes" } },
+      schema: {
+        body: {
+          type: "object",
+          additionalProperties: false,
+          required: ["pin"],
+          properties: { pin: { type: "string", minLength: 6, maxLength: 12, pattern: "^[0-9]+$" } }
+        }
+      }
+    },
+    async (request, reply) => {
+      const owner = await loadSession(pool, request);
+      if (!owner) return reply.code(401).send({ error: "Authentication required." });
+      if (owner.role !== "master_owner") return reply.code(403).send({ error: "Master Owner access required." });
+
+      const result = await pool.query<{ pin_hash: string; failed_attempts: number; locked_until: Date | null }>(
+        "SELECT pin_hash, failed_attempts, locked_until FROM owner_security_credentials WHERE user_id = $1",
+        [owner.id]
+      );
+      const credential = result.rows[0];
+      if (!credential) return reply.code(409).send({ error: "Master Owner Security PIN has not been configured." });
+      if (credential.locked_until && credential.locked_until.getTime() > Date.now()) {
+        return reply.code(429).send({ error: "PIN verification is temporarily locked. Try again later." });
+      }
+
+      const matches = await argon2.verify(credential.pin_hash, request.body.pin);
+      if (!matches) {
+        await pool.query(
+          `UPDATE owner_security_credentials
+              SET failed_attempts = CASE WHEN locked_until IS NOT NULL AND locked_until <= now() THEN 1 ELSE failed_attempts + 1 END,
+                  locked_until = CASE
+                    WHEN (CASE WHEN locked_until IS NOT NULL AND locked_until <= now() THEN 1 ELSE failed_attempts + 1 END) >= 5
+                    THEN now() + interval '15 minutes'
+                    ELSE NULL
+                  END,
+                  updated_at = now()
+            WHERE user_id = $1`,
+          [owner.id]
+        );
+        await pool.query(
+          "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'owner.security_pin.verify_failed', 'user', $1, 'denied')",
+          [owner.id]
+        );
+        return reply.code(401).send({ verified: false, error: "Security PIN is incorrect." });
+      }
+
+      await pool.query(
+        "UPDATE owner_security_credentials SET failed_attempts = 0, locked_until = NULL, updated_at = now() WHERE user_id = $1",
+        [owner.id]
+      );
+      await pool.query(
+        "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'owner.security_pin.verified', 'user', $1, 'success')",
+        [owner.id]
+      );
+      return reply.send({ verified: true });
     }
   );
 
