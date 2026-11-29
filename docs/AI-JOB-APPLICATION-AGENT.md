@@ -1,6 +1,6 @@
 # FutureChange AI Job Application Agent
 
-**Status:** Approved product direction; applicant-owned database foundation, authenticated permission-management API, and first applicant/owner settings UI are committed on `stage-2-security-foundation`. Matching, submission workers/integrations, application status ingestion, and notifications remain future work.  
+**Status:** Approved product direction; applicant-owned database foundation, authenticated permission-management API, and first applicant/owner settings UI are committed on `stage-2-security-foundation`. The first deterministic matching engine and read-only match endpoint are committed; submission workers/integrations, trusted status ingestion, and notifications remain future work.  
 **Approval:** The product owner selected advance permission (Option B): the AI may submit matching applications automatically within permission granted in advance by the individual applicant. Per-application approval is not the default.
 
 ## 1. Product objective
@@ -90,7 +90,7 @@ Minimize retained data, apply tenant isolation, and protect private CVs and docu
 
 1. [Complete: schema/API foundation] Add versioned permission, application, and event tables plus authenticated permission grant/list/pause/revoke endpoints.
 2. [Foundation committed] Build applicant settings and the advance-permission consent/revocation UI; connect it to authenticated list/grant/pause/revoke API routes.
-3. Build job matching and eligibility/limit checks.
+3. [Matching foundation committed] Build deterministic matching and eligibility filters against an approved vacancy catalogue; quota enforcement at submission time remains future work.
 4. Build application preparation and truthful-answer validation.
 5. Add one supported, permitted submission integration at a time after its terms and technical requirements are reviewed.
 6. Build application tracking and status ingestion.
@@ -106,6 +106,15 @@ Migration `database/006_job_application_foundation.sql` adds:
 - Indexes for applicant history and status queries.
 
 The PostgreSQL CI workflow applies migration 006 to its disposable database and asserts these tables and the single-active-permission index. The API now provides authenticated endpoints to list permission history, grant a versioned advance permission, pause an active permission, and revoke an active or paused permission. Consent version, explicit confirmation, approved profile version/source allowlist, filters, salary currency, daily/weekly limits, and future expiry are validated. Permission records are always scoped to the authenticated applicant, and grant/pause/revoke actions are audited. The single-active-permission database index prevents overlapping active grants. These endpoints do not yet perform job matching or submit applications. No applicant-facing consent screen, automation worker, job-board integration, notification provider, or live submission behavior exists yet. No persistent database has been migrated.
+
+
+### Job matching and trusted vacancy catalogue checkpoint
+
+Migration `database/007_job_matching_catalog.sql` adds a reviewed job-source registry and vacancy catalogue. A source cannot be marked approved without recorded terms review and approval timestamps. Applicant-facing APIs are read-only; no public route can approve sources or insert vacancies. Vacancy records require an HTTP(S) job URL, source verification timestamp, valid status, work mode, employment type and unique source/external-job identity.
+
+The API exposes an authenticated, rate-limited `GET /job-applications/matches` endpoint. It requires an active, unexpired applicant permission and only considers vacancies whose source is approved, terms review is recorded, source verification is no older than 30 days, vacancy remains open/unexpired, and source key is in that applicant's approved list. The deterministic matcher filters role, keywords, location/remote preference, work mode, employment type, excluded employers and optional minimum salary/currency, then returns ranked matches with reasons. The applicant dashboard displays the results and links to the vacancy.
+
+This is vacancy discovery only. No live source feed has been connected and the catalogue will remain empty until a reviewed integration or authorized ingestion process populates it. Match scores are ranking aids, not guarantees. The endpoint does not create application records, reserve quota, or submit applications. A separate atomic submission/eligibility service must re-check current permission and daily/weekly quota immediately before any future submission.
 
 ## 10. Not yet implemented or authorized
 
