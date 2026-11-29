@@ -46,6 +46,76 @@ const scopeSchema = {
 } as const;
 
 export async function registerJobApplicationRoutes(app: FastifyInstance, pool: Pool): Promise<void> {
+  app.get<{ Querystring: { status?: string } }>(
+    "/job-applications",
+    {
+      schema: {
+        querystring: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            status: { type: "string", enum: ["draft","queued","submitted","received","under_review","interview_requested","assessment_requested","selected","rejected","withdrawn","blocked","failed","status_unknown"] }
+          }
+        }
+      }
+    },
+    async (request, reply) => {
+      const user = await loadSession(pool, request);
+      if (!user) return reply.code(401).send({ error: "Authentication required." });
+      const applications = await withUserTransaction(pool, user.id, async client => {
+        const result = await client.query(
+          `SELECT id, source_key, external_job_id, job_title, employer_name,
+                  job_location, job_url, status, submission_mode, submitted_at,
+                  external_confirmation_ref, status_source, created_at, updated_at
+             FROM job_application_records
+            WHERE applicant_user_id = $1
+              AND ($2::text IS NULL OR status = $2)
+            ORDER BY updated_at DESC
+            LIMIT 100`,
+          [user.id, request.query.status ?? null]
+        );
+        return result.rows;
+      });
+      return reply.send({ applications });
+    }
+  );
+
+  app.get<{ Params: { applicationId: string } }>(
+    "/job-applications/:applicationId/events",
+    {
+      schema: {
+        params: {
+          type: "object",
+          additionalProperties: false,
+          required: ["applicationId"],
+          properties: { applicationId: { type: "string", format: "uuid" } }
+        }
+      }
+    },
+    async (request, reply) => {
+      const user = await loadSession(pool, request);
+      if (!user) return reply.code(401).send({ error: "Authentication required." });
+      const events = await withUserTransaction(pool, user.id, async client => {
+        const owned = await client.query(
+          "SELECT id FROM job_application_records WHERE id = $1 AND applicant_user_id = $2",
+          [request.params.applicationId, user.id]
+        );
+        if (!owned.rowCount) return null;
+        const result = await client.query(
+          `SELECT id, event_type, from_status, to_status, source_key, details, occurred_at
+             FROM job_application_events
+            WHERE application_id = $1 AND applicant_user_id = $2
+            ORDER BY occurred_at DESC
+            LIMIT 100`,
+          [request.params.applicationId, user.id]
+        );
+        return result.rows;
+      });
+      if (!events) return reply.code(404).send({ error: "Application not found for this account." });
+      return reply.send({ events });
+    }
+  );
+
   app.get("/job-applications/automation-permissions", async (request, reply) => {
     const user = await loadSession(pool, request);
     if (!user) return reply.code(401).send({ error: "Authentication required." });
