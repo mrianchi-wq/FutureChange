@@ -195,3 +195,44 @@ test("successful Owner PIN verification issues only a hashed, scoped, session-bo
     await app.close();
   }
 });
+
+
+test("ordinary user cannot access Master Owner PIN status or verification", async () => {
+  const statements: string[] = [];
+  const poolStub = {
+    query: async (sql: string) => {
+      statements.push(sql);
+      if (sql.includes("FROM auth_sessions s")) {
+        return { rows: [{
+          id: "00000000-0000-4000-8000-000000000002",
+          email: "member@example.com",
+          display_name: "Member",
+          role: null
+        }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 1 };
+    }
+  } as unknown as Pool;
+  const app = Fastify({ logger: false });
+  await app.register(rateLimit, { global: false, hook: "preHandler" });
+  await registerAuthRoutes(app, poolStub);
+
+  try {
+    const status = await app.inject({
+      method: "GET",
+      url: "/auth/owner/security-pin/status",
+      headers: { cookie: "fc_session=member-session" }
+    });
+    const verify = await app.inject({
+      method: "POST",
+      url: "/auth/owner/security-pin/verify",
+      headers: { cookie: "fc_session=member-session" },
+      payload: { pin: "246810", scope: "platform.settings.manage" }
+    });
+    assert.equal(status.statusCode, 403);
+    assert.equal(verify.statusCode, 403);
+    assert.equal(statements.some(sql => sql.includes("owner_security_credentials")), false);
+  } finally {
+    await app.close();
+  }
+});
