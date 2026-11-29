@@ -153,7 +153,7 @@ export default function App() {
             <button type="submit" disabled={busy}>{busy ? "Checking…" : "Sign in securely"}</button>
           </form>
         ) : (
-          {owner.role === "master_owner" ? <div className="owner-session">
+          owner.role === "master_owner" ? <div className="owner-session">
             <p className="session-note">Signed in as {owner.email}</p>
             {pinCreated ? (
               <>
@@ -191,7 +191,7 @@ export default function App() {
             <p className="session-note">Signed in as {owner.email}</p>
             <ApplicantAutomation />
             <button type="button" className="secondary" onClick={signOut} disabled={busy}>Sign out</button>
-          </div>}
+          </div>
         )}
         <p className="status-note" role="status">{message}</p>
         <p className="notice">Never share your password or PIN in chat, email, screenshots or source code. The authorization grant is not yet wired into production Owner operations; those endpoints must call the backend grant checker before performing sensitive actions.</p>
