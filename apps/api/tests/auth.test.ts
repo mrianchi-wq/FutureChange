@@ -117,7 +117,8 @@ test("Owner action grant is bound to its scope and consumed once", async () => {
   assert.equal(await consumeOwnerActionGrant(poolStub, request, reply, "platform.settings.manage"), true);
   assert.equal(await consumeOwnerActionGrant(poolStub, request, reply, "platform.settings.manage"), false);
   assert.equal(grantParams.length, 2);
-  assert.equal(grantParams[0][2], "platform.settings.manage");
+  assert.equal(grantParams[0][3], "platform.settings.manage");
+  assert.equal(typeof grantParams[0][1], "string", "grant must be bound to the active session digest");
 });
 
 test("Owner action grant cannot be consumed for a different scope", async () => {
