@@ -23,6 +23,7 @@ const PASSWORD_MAX_BYTES = 128;
 type AuthBody = { email: string; password: string };
 type OwnerSetupBody = AuthBody & { displayName: string; setupToken: string };
 type SecurityPinBody = { pin: string; confirmPin?: string; scope?: OwnerActionScope; password?: string };
+type OwnerPasswordChangeBody = { currentPassword: string; newPassword: string; confirmPassword: string };
 export type SessionUser = {
   id: string;
   email: string;
@@ -756,6 +757,100 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
       }
       clearOwnerActionCookie(reply);
       return reply.send({ changed: true });
+    }
+  );
+
+  app.post<{ Body: OwnerPasswordChangeBody }>(
+    "/auth/owner/password/change",
+    {
+      config: { rateLimit: { max: 3, timeWindow: "15 minutes" } },
+      schema: {
+        body: {
+          type: "object",
+          additionalProperties: false,
+          required: ["currentPassword", "newPassword", "confirmPassword"],
+          properties: {
+            currentPassword: { type: "string", minLength: 12, maxLength: 128 },
+            newPassword: { type: "string", minLength: 12, maxLength: 128 },
+            confirmPassword: { type: "string", minLength: 12, maxLength: 128 }
+          }
+        }
+      }
+    },
+    async (request, reply) => {
+      const owner = await loadSession(pool, request);
+      if (!owner) return reply.code(401).send({ error: "Authentication required." });
+      if (owner.role !== "master_owner") return reply.code(403).send({ error: "Master Owner access required." });
+      clearOwnerActionCookie(reply);
+
+      const { currentPassword, newPassword, confirmPassword } = request.body;
+      if (!validPassword(currentPassword) || !validPassword(newPassword) || newPassword !== confirmPassword) {
+        return reply.code(400).send({ error: "Passwords must match and contain 12 to 128 UTF-8 bytes." });
+      }
+      const credentials = await pool.query<{ password_hash: string }>(
+        "SELECT password_hash FROM user_credentials WHERE user_id = $1",
+        [owner.id]
+      );
+      const currentHash = credentials.rows[0]?.password_hash;
+      if (!currentHash || !(await argon2.verify(currentHash, currentPassword))) {
+        await pool.query(
+          "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'owner.password.change_reauth_failed', 'user', $1, 'denied')",
+          [owner.id]
+        );
+        return reply.code(401).send({ error: "Current Owner password verification failed." });
+      }
+      if (await argon2.verify(currentHash, newPassword)) {
+        return reply.code(400).send({ error: "Choose a new password that is different from the current password." });
+      }
+
+      const sessionToken = cookieValue(request, SESSION_COOKIE);
+      if (!sessionToken) return reply.code(401).send({ error: "Authentication required." });
+      const replacementSessionToken = randomBytes(32).toString("base64url");
+      const replacementPasswordHash = await argon2.hash(newPassword, {
+        type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1
+      });
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const changed = await client.query(
+          `UPDATE user_credentials
+              SET password_hash = $2, password_changed_at = now(),
+                  password_version = password_version + 1,
+                  failed_login_count = 0, locked_until = NULL, updated_at = now()
+            WHERE user_id = $1
+            RETURNING user_id`,
+          [owner.id, replacementPasswordHash]
+        );
+        if (!changed.rowCount) {
+          await client.query("ROLLBACK");
+          return reply.code(409).send({ error: "Owner password credentials are not configured." });
+        }
+        await client.query(
+          "UPDATE auth_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL",
+          [owner.id]
+        );
+        await client.query(
+          "INSERT INTO auth_sessions (user_id, token_hash, expires_at, user_agent) VALUES ($1, $2, now() + interval '8 hours', $3)",
+          [owner.id, digest(replacementSessionToken), request.headers["user-agent"] ?? null]
+        );
+        await client.query(
+          "DELETE FROM owner_action_grants WHERE user_id = $1",
+          [owner.id]
+        );
+        await client.query(
+          "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'owner.password.changed', 'user', $1, 'success')",
+          [owner.id]
+        );
+        await client.query("COMMIT");
+      } catch (error) {
+        try { await client.query("ROLLBACK"); } catch { /* preserve original error */ }
+        throw error;
+      } finally {
+        client.release();
+      }
+      setSessionCookie(reply, replacementSessionToken);
+      clearOwnerActionCookie(reply);
+      return reply.send({ changed: true, sessionsRevoked: true });
     }
   );
 
