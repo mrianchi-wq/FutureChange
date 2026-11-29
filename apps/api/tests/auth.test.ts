@@ -154,15 +154,17 @@ test("successful Owner PIN verification issues only a hashed, scoped, session-bo
     display_name: "Owner",
     role: "master_owner"
   };
-  const poolStub = {
-    query: async (sql: string, params?: unknown[]) => {
-      statements.push({ sql, params });
-      if (sql.includes("FROM auth_sessions s")) return { rows: [owner], rowCount: 1 };
-      if (sql.includes("SELECT pin_hash, failed_attempts, locked_until")) {
-        return { rows: [{ pin_hash: pinHash, failed_attempts: 0, locked_until: null }], rowCount: 1 };
-      }
-      return { rows: [], rowCount: 1 };
+  const poolQuery = async (sql: string, params?: unknown[]) => {
+    statements.push({ sql, params });
+    if (sql.includes("FROM auth_sessions s")) return { rows: [owner], rowCount: 1 };
+    if (sql.includes("SELECT pin_hash, failed_attempts, locked_until")) {
+      return { rows: [{ pin_hash: pinHash, failed_attempts: 0, locked_until: null }], rowCount: 1 };
     }
+    return { rows: [], rowCount: 1 };
+  };
+  const poolStub = {
+    query: poolQuery,
+    connect: async () => ({ query: poolQuery, release: () => undefined })
   } as unknown as Pool;
   const app = Fastify({ logger: false });
   await app.register(rateLimit, { global: false, hook: "preHandler" });
@@ -185,6 +187,9 @@ test("successful Owner PIN verification issues only a hashed, scoped, session-bo
     assert.ok(String(cookie).includes("fc_owner_action="));
     assert.ok(String(cookie).includes("HttpOnly"));
     assert.ok(String(cookie).includes("Max-Age=300"));
+    assert.ok(statements.some(({ sql }) =>
+      sql.includes("DELETE FROM owner_action_grants") && sql.includes("session_token_hash")
+    ), "a new PIN verification replaces any outstanding grant for this session");
     const grantInsert = statements.find(({ sql }) => sql.includes("INSERT INTO owner_action_grants"));
     assert.ok(grantInsert);
     assert.equal(grantInsert?.params?.[3], "platform.settings.manage");
