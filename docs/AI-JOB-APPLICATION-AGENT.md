@@ -1,6 +1,6 @@
 # FutureChange AI Job Application Agent
 
-**Status:** Approved product direction; applicant-owned database foundation, authenticated permission-management API, and first applicant/owner settings UI are committed on `stage-2-security-foundation`. Matching, submission workers/integrations, application tracking routes, and notifications remain future work.  
+**Status:** Approved product direction; applicant-owned database foundation, authenticated permission-management API, and first applicant/owner settings UI are committed on `stage-2-security-foundation`. Matching, submission workers/integrations, application status ingestion, and notifications remain future work.  
 **Approval:** The product owner selected advance permission (Option B): the AI may submit matching applications automatically within permission granted in advance by the individual applicant. Per-application approval is not the default.
 
 ## 1. Product objective
