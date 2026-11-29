@@ -99,3 +99,27 @@ The code has **not** been typechecked, integration-tested or security-reviewed i
 - The migration has not been executed against a database.
 - No tests have been run or passed.
 - No production deployment or merge to `main` has occurred.
+
+## Tenant-isolation implementation guardrails
+
+The initial schema defines personal workspaces, organization workspaces, memberships and explicit individual-to-organization access grants. Row-level security must be implemented against those ownership rules rather than treating organization membership as ownership of an individual's private records.
+
+Before enabling RLS on tenant-owned tables, the API must:
+- authenticate the request and derive the user UUID from the verified server-side session; never accept a user UUID or tenant identity from an untrusted request header/body as authority;
+- acquire one database client and run each tenant-scoped operation in a transaction;
+- set a transaction-local user context with parameterized `set_config('app.current_user_id', $1, true)` after authentication, then execute all tenant queries on that same client;
+- ensure tenant-scoped code cannot fall back to unscoped `pool.query` calls;
+- use a restricted application database role that does not own protected tables and does not have `BYPASSRLS`; enable and force RLS where appropriate;
+- apply both `USING` and `WITH CHECK` policies to prevent cross-tenant reads and writes;
+- authorize organization records through active workspace membership, while personal workspace records remain controlled by their individual owner;
+- authorize access to an individual's private profile/document only through a current, unrevoked, purpose-bound `data_access_grants` record; a platform role or agency membership alone is not sufficient.
+
+Required negative tests before any RLS migration is considered verified:
+- Agency A cannot select, update, delete or insert records for Agency B;
+- a user cannot read or modify another individual's personal workspace;
+- an agency member cannot access an individual's private profile/document without an active matching grant;
+- revoked or expired grants immediately deny access;
+- changing a request-supplied user/organization ID cannot change the database security context;
+- transaction completion/rollback clears the local context before a pooled connection is reused.
+
+Do not add permissive placeholder policies or apply an RLS migration to a live database before the transaction-context helper, restricted database role and negative tests exist.
