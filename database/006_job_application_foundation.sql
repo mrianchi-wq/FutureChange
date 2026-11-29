@@ -17,7 +17,8 @@ CREATE TABLE applicant_automation_permissions (
   created_at timestamptz NOT NULL DEFAULT now(),
   CHECK (expires_at IS NULL OR expires_at > granted_at),
   CHECK (max_applications_per_day <= max_applications_per_week),
-  CHECK ((status <> 'revoked') OR revoked_at IS NOT NULL)
+  CHECK ((status <> 'revoked') OR revoked_at IS NOT NULL),
+  UNIQUE (id, applicant_user_id)
 );
 
 CREATE UNIQUE INDEX idx_applicant_one_active_automation_permission
