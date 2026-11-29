@@ -4,7 +4,7 @@ import Fastify from "fastify";
 import rateLimit from "@fastify/rate-limit";
 import argon2 from "argon2";
 import type { Pool } from "pg";
-import { isValidOwnerSecurityPin, registerAuthRoutes } from "../src/auth.js";
+import { consumeOwnerActionGrant, isValidOwnerSecurityPin, registerAuthRoutes } from "../src/auth.js";
 
 const hashOptions = {
   type: argon2.argon2id,
@@ -88,4 +88,52 @@ test("Master Owner Security PIN accepts only 6 to 12 decimal digits", () => {
   assert.equal(isValidOwnerSecurityPin("12a456"), false);
   assert.equal(isValidOwnerSecurityPin("123 56"), false);
   assert.equal(isValidOwnerSecurityPin(""), false);
+});
+
+
+test("Owner action grant is bound to its scope and consumed once", async () => {
+  let consumed = false;
+  const grantParams: unknown[][] = [];
+  const poolStub = {
+    query: async (sql: string, params?: unknown[]) => {
+      if (sql.includes("FROM auth_sessions s")) {
+        return { rows: [{ id: "owner-1", email: "owner@example.com", display_name: "Owner", role: "master_owner" }], rowCount: 1 };
+      }
+      if (sql.includes("UPDATE auth_sessions SET last_seen_at")) return { rows: [], rowCount: 1 };
+      if (sql.includes("UPDATE owner_action_grants")) {
+        grantParams.push(params ?? []);
+        if (consumed) return { rows: [], rowCount: 0 };
+        consumed = true;
+        return { rows: [{ id: "grant-1" }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 1 };
+    }
+  } as unknown as Pool;
+  const request = {
+    headers: { cookie: "fc_session=session-token; fc_owner_action=one-time-token" }
+  } as unknown as import("fastify").FastifyRequest;
+  const reply = { header: () => reply } as unknown as import("fastify").FastifyReply;
+
+  assert.equal(await consumeOwnerActionGrant(poolStub, request, reply, "platform.settings.manage"), true);
+  assert.equal(await consumeOwnerActionGrant(poolStub, request, reply, "platform.settings.manage"), false);
+  assert.equal(grantParams.length, 2);
+  assert.equal(grantParams[0][2], "platform.settings.manage");
+});
+
+test("Owner action grant cannot be consumed for a different scope", async () => {
+  const poolStub = {
+    query: async (sql: string) => {
+      if (sql.includes("FROM auth_sessions s")) {
+        return { rows: [{ id: "owner-1", email: "owner@example.com", display_name: "Owner", role: "master_owner" }], rowCount: 1 };
+      }
+      if (sql.includes("UPDATE owner_action_grants")) return { rows: [], rowCount: 0 };
+      return { rows: [], rowCount: 1 };
+    }
+  } as unknown as Pool;
+  const request = {
+    headers: { cookie: "fc_session=session-token; fc_owner_action=one-time-token" }
+  } as unknown as import("fastify").FastifyRequest;
+  const reply = { header: () => reply } as unknown as import("fastify").FastifyReply;
+
+  assert.equal(await consumeOwnerActionGrant(poolStub, request, reply, "billing.manage"), false);
 });
