@@ -3,6 +3,18 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
 const CONSENT_VERSION = "advance-application-v1";
 
+type Application = {
+  id: string;
+  job_title: string;
+  employer_name?: string | null;
+  job_location?: string | null;
+  job_url?: string | null;
+  status: string;
+  submission_mode: string;
+  submitted_at?: string | null;
+  updated_at: string;
+};
+
 type Permission = {
   id: string;
   consent_version: string;
@@ -43,6 +55,7 @@ function splitList(value: string) {
 
 export default function ApplicantAutomation() {
   const [permissions, setPermissions] = useState<Permission[]>([]);
+  const [applications, setApplications] = useState<Application[]>([]);
   const [jobTitles, setJobTitles] = useState("");
   const [keywords, setKeywords] = useState("");
   const [locations, setLocations] = useState("");
@@ -61,9 +74,14 @@ export default function ApplicantAutomation() {
   const [message, setMessage] = useState("Configure your job preferences before enabling automatic applications.");
 
   const refresh = useCallback(async () => {
-    const { response, data } = await request("/job-applications/automation-permissions");
-    if (!response.ok) throw new Error(data?.error ?? "Could not load automation permissions.");
-    setPermissions((data?.permissions ?? []) as Permission[]);
+    const [permissionResult, applicationResult] = await Promise.all([
+      request("/job-applications/automation-permissions"),
+      request("/job-applications")
+    ]);
+    if (!permissionResult.response.ok) throw new Error(permissionResult.data?.error ?? "Could not load automation permissions.");
+    if (!applicationResult.response.ok) throw new Error(applicationResult.data?.error ?? "Could not load application history.");
+    setPermissions((permissionResult.data?.permissions ?? []) as Permission[]);
+    setApplications((applicationResult.data?.applications ?? []) as Application[]);
   }, []);
 
   useEffect(() => {
@@ -155,6 +173,24 @@ export default function ApplicantAutomation() {
 
       <div className="automation-notice">
         <strong>Development preview:</strong> This screen records your authorization only. Job matching, application submission, and employer-status notifications are not live yet.
+      </div>
+
+      <div className="application-history">
+        <div className="history-heading">
+          <h3>Your job applications</h3>
+          <span>{applications.length} recent</span>
+        </div>
+        {applications.length === 0 ? <p className="muted">No applications have been recorded yet. Applications will appear here when the supported submission workflow is built.</p> : applications.map(application => (
+          <article className="application-card" key={application.id}>
+            <div className="permission-card-top">
+              <strong>{application.job_title}</strong>
+              <span className={`permission-status status-${application.status}`}>{application.status.replaceAll("_", " ")}</span>
+            </div>
+            <p>{application.employer_name || "Employer not listed"} · {application.job_location || "Location not listed"}</p>
+            <small>Updated {new Date(application.updated_at).toLocaleString()} · {application.submission_mode === "advance_permission" ? "AI advance permission" : "Manual"}</small>
+            {application.job_url && <a href={application.job_url} target="_blank" rel="noreferrer">View job posting</a>}
+          </article>
+        ))}
       </div>
 
       <div className="permission-history">
