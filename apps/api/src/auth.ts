@@ -368,6 +368,17 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
     }
   );
 
+  app.get("/auth/owner/security-pin/status", async (request, reply) => {
+    const owner = await loadSession(pool, request);
+    if (!owner) return reply.code(401).send({ error: "Authentication required." });
+    if (owner.role !== "master_owner") return reply.code(403).send({ error: "Master Owner access required." });
+    const result = await pool.query(
+      "SELECT 1 FROM owner_security_credentials WHERE user_id = $1 LIMIT 1",
+      [owner.id]
+    );
+    return reply.send({ configured: Boolean(result.rowCount) });
+  });
+
   app.post<{ Body: SecurityPinBody }>(
     "/auth/owner/security-pin/setup",
     {
