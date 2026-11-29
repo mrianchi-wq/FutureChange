@@ -68,3 +68,15 @@ button.danger{background:transparent;color:#efaaaa;border-color:#d8797966}
 .automation-form .consent-check{display:flex;gap:10px;align-items:flex-start;line-height:1.65;padding:14px;border:1px solid #ffffff24;border-radius:9px;background:#ffffff08}
 .automation-form .consent-check input{margin-top:4px;flex:0 0 auto}
 @media(max-width:600px){.automation-form{padding:16px}.form-grid{grid-template-columns:1fr}.permission-card-top{align-items:flex-start;flex-direction:column}.automation-heading .intro{font-size:14px}}
+
+.application-history{margin-top:30px}
+.history-heading{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.history-heading h3{font:700 19px Manrope,sans-serif;margin:0 0 14px}
+.history-heading span{font-size:11px;color:#9cacc5}
+.application-card{padding:16px;margin:11px 0;border:1px solid #ffffff24;border-radius:10px;background:#0b172b}
+.application-card p,.application-card small{display:block;color:#aebbd0;font-size:13px;line-height:1.6}
+.application-card a{display:inline-block;margin-top:9px;color:#e6c77f;font-size:12px;text-decoration:none}
+.status-submitted,.status-received,.status-under_review{color:#a8c7ed;background:#24476a66}
+.status-interview_requested,.status-assessment_requested{color:#e6c77f;background:#70531e55}
+.status-selected{color:#a8dfc2;background:#1b513a66}
+.status-rejected,.status-failed,.status-blocked{color:#efaaaa;background:#6a292955}
