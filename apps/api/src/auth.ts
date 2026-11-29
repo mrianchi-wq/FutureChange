@@ -38,7 +38,7 @@ function validEmail(value: string): boolean {
   return value.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 
-function validSecurityPin(value: string): boolean {
+export function isValidOwnerSecurityPin(value: string): boolean {
   return /^\d{6,12}$/.test(value);
 }
 
