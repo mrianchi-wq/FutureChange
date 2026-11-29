@@ -670,14 +670,15 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
       if (!isValidOwnerSecurityPin(request.body.pin) || request.body.pin !== request.body.confirmPin) {
         return reply.code(400).send({ error: "PINs must match and contain 6 to 12 digits." });
       }
-      if (!validPassword(request.body.password)) {
+      const ownerPassword = request.body.password;
+      if (!ownerPassword || !validPassword(ownerPassword)) {
         return reply.code(400).send({ error: "Re-enter your Master Owner password to change the Security PIN." });
       }
       const credentials = await pool.query<{ password_hash: string }>(
         "SELECT password_hash FROM user_credentials WHERE user_id = $1",
         [owner.id]
       );
-      if (!credentials.rows[0] || !(await argon2.verify(credentials.rows[0].password_hash, request.body.password))) {
+      if (!credentials.rows[0] || !(await argon2.verify(credentials.rows[0].password_hash, ownerPassword))) {
         await pool.query(
           "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'owner.security_pin.change_reauth_failed', 'user', $1, 'denied')",
           [owner.id]
