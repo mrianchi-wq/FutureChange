@@ -144,7 +144,7 @@ export default function App() {
   }
 
   async function authorizeOwnerSecurityAction() {
-    if (!/^\\d{6,12}$/.test(securityActionPin)) {
+    if (!/^\d{6,12}$/.test(securityActionPin)) {
       throw new Error("Enter your 6–12 digit Security PIN before this sensitive action.");
     }
     const { response, data } = await apiRequest("/auth/owner/security-pin/verify", {
