@@ -61,10 +61,25 @@ Status: design and database foundation in progress. This is not production-ready
 5. Add tenant-isolation and negative authorization tests.
 6. Perform security review and restore/recovery tests before production use.
 
+
+## Implementation checkpoint — branch only
+
+The `stage-2-security-foundation` branch now contains an initial API implementation for:
+- one-time Master Owner bootstrap guarded by a private `OWNER_SETUP_TOKEN` environment variable;
+- owner-selected password hashing with Argon2id;
+- email/password login;
+- opaque random session tokens with only SHA-256 token digests stored in PostgreSQL;
+- HttpOnly, SameSite=Strict session cookies (Secure in production);
+- session lookup, logout/revocation and basic per-route rate limits;
+- a separate platform-role record for the Master Owner.
+
+This code has **not** been typechecked, integration-tested or security-reviewed in a running environment. It is not production-ready. The database migration must be applied to a disposable local database before exercising these routes. The web setup/login interface, ordinary user registration, password recovery, CSRF strategy for any future cross-site deployment, database row-level security, full authorization middleware and tenant-isolation tests remain outstanding.
+
 ## Explicitly not done
 
 - No password or setup secret has been created.
 - No production database or cloud resource has been provisioned.
 - No production authentication endpoint is enabled.
 - No user or Master Owner account has been created.
-- This migration has not been executed against a database.
+- The migration has not been executed against a database.
+- The branch implementation has not yet passed typecheck, integration tests or security review.
