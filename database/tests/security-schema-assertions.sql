@@ -6,7 +6,8 @@ BEGIN
      OR to_regclass('public.platform_roles') IS NULL
      OR to_regclass('public.audit_events') IS NULL
      OR to_regclass('public.owner_security_credentials') IS NULL
-     OR to_regclass('public.owner_action_grants') IS NULL THEN
+     OR to_regclass('public.owner_action_grants') IS NULL
+     OR to_regclass('public.workspace_invitations') IS NULL THEN
     RAISE EXCEPTION 'One or more FutureChange security tables are missing';
   END IF;
 
