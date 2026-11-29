@@ -315,6 +315,7 @@ export default function App() {
             : "Sign in to manage your job-search preferences and advance permission for AI-assisted applications."}
         </p>
         {!owner ? (
+          <>
           <form className="security-form" onSubmit={signIn}>
             <label htmlFor="owner-email">Email address</label>
             <input id="owner-email" type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} />
@@ -337,6 +338,7 @@ export default function App() {
               <button type="submit" disabled={busy}>Recover Master Owner Password</button>
             </form>
           </section>
+          </>
         ) : (
           owner.role === "master_owner" ? <div className="owner-session">
             <p className="session-note">Signed in as {owner.email}</p>
