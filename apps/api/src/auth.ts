@@ -108,36 +108,50 @@ export async function consumeOwnerActionGrant(
 ): Promise<boolean> {
   const owner = await loadSession(pool, request);
   const token = cookieValue(request, OWNER_ACTION_COOKIE);
-  if (!owner || owner.role !== "master_owner" || !token || token.length > 200) {
+  const sessionToken = cookieValue(request, SESSION_COOKIE);
+  if (!owner || owner.role !== "master_owner" || !token || token.length > 200 || !sessionToken) {
     clearOwnerActionCookie(reply);
     return false;
   }
 
-  const consumed = await pool.query<{ id: string }>(
-    `UPDATE owner_action_grants
-        SET consumed_at = now()
-      WHERE user_id = $1
-        AND session_token_hash = $2
-        AND token_hash = $3
-        AND scope = $4
-        AND consumed_at IS NULL
-        AND expires_at > now()
-      RETURNING id`,
-    [owner.id, digest(cookieValue(request, SESSION_COOKIE) ?? ""), digest(token), requiredScope]
-  );
-  clearOwnerActionCookie(reply);
-  if (!consumed.rowCount) {
-    await pool.query(
-      "INSERT INTO audit_events (actor_user_id, action, target_type, outcome) VALUES ($1, 'owner.action_grant.denied', 'owner_action', 'denied')",
-      [owner.id]
+  const client = await pool.connect();
+  let authorized = false;
+  try {
+    await client.query("BEGIN");
+    const activeSession = await client.query(
+      "SELECT id FROM auth_sessions WHERE user_id = $1 AND token_hash = $2 AND revoked_at IS NULL AND expires_at > now() FOR UPDATE",
+      [owner.id, digest(sessionToken)]
     );
-    return false;
+    if (!activeSession.rowCount) {
+      await client.query("ROLLBACK");
+      return false;
+    }
+
+    const consumed = await client.query<{ id: string }>(
+      "UPDATE owner_action_grants SET consumed_at = now() WHERE user_id = $1 AND session_token_hash = $2 AND token_hash = $3 AND scope = $4 AND consumed_at IS NULL AND expires_at > now() RETURNING id",
+      [owner.id, digest(sessionToken), digest(token), requiredScope]
+    );
+    if (!consumed.rowCount) {
+      await client.query(
+        "INSERT INTO audit_events (actor_user_id, action, target_type, outcome) VALUES ($1, 'owner.action_grant.denied', 'owner_action', 'denied')",
+        [owner.id]
+      );
+    } else {
+      await client.query(
+        "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'owner.action_grant.consumed', 'owner_action', $2, 'success')",
+        [owner.id, consumed.rows[0].id]
+      );
+      authorized = true;
+    }
+    await client.query("COMMIT");
+    return authorized;
+  } catch (error) {
+    try { await client.query("ROLLBACK"); } catch { /* preserve original error */ }
+    throw error;
+  } finally {
+    client.release();
+    clearOwnerActionCookie(reply);
   }
-  await pool.query(
-    "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'owner.action_grant.consumed', 'owner_action', $2, 'success')",
-    [owner.id, consumed.rows[0].id]
-  );
-  return true;
 }
 
 function setupTokenMatches(provided: string, expected: string): boolean {
