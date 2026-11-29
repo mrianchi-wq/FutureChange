@@ -236,3 +236,59 @@ test("ordinary user cannot access Master Owner PIN status or verification", asyn
     await app.close();
   }
 });
+
+
+test("Owner PIN setup stores only an Argon2id hash and never persists the submitted password", async () => {
+  const ownerPassword = "owner-password-used-only-for-this-test";
+  const pin = "864209";
+  const passwordHash = await argon2.hash(ownerPassword, hashOptions);
+  const storedValues: unknown[][] = [];
+  const poolQuery = async (sql: string, params?: unknown[]) => {
+    if (sql.includes("FROM auth_sessions s")) {
+      return { rows: [{
+        id: "00000000-0000-4000-8000-000000000001",
+        email: "owner@example.com",
+        display_name: "Owner",
+        role: "master_owner"
+      }], rowCount: 1 };
+    }
+    if (sql.includes("SELECT password_hash FROM user_credentials")) {
+      return { rows: [{ password_hash: passwordHash }], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 1 };
+  };
+  const clientQuery = async (sql: string, params?: unknown[]) => {
+    if (sql.includes("INSERT INTO owner_security_credentials")) {
+      storedValues.push(params ?? []);
+      return { rows: [{ user_id: "00000000-0000-4000-8000-000000000001" }], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 1 };
+  };
+  const poolStub = {
+    query: poolQuery,
+    connect: async () => ({ query: clientQuery, release: () => undefined })
+  } as unknown as Pool;
+  const app = Fastify({ logger: false });
+  await app.register(rateLimit, { global: false, hook: "preHandler" });
+  await registerAuthRoutes(app, poolStub);
+
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/auth/owner/security-pin/setup",
+      headers: { cookie: "fc_session=active-session-token" },
+      payload: { pin, confirmPin: pin, password: ownerPassword }
+    });
+    assert.equal(response.statusCode, 201);
+    assert.deepEqual(response.json(), { configured: true });
+    assert.equal(storedValues.length, 1);
+    const persistedPinHash = String(storedValues[0][1]);
+    assert.notEqual(persistedPinHash, pin);
+    assert.match(persistedPinHash, /^\\$argon2id\\$/);
+    assert.equal(await argon2.verify(persistedPinHash, pin), true);
+    assert.equal(JSON.stringify(storedValues).includes(ownerPassword), false);
+    assert.equal(JSON.stringify(storedValues).includes(pin), false);
+  } finally {
+    await app.close();
+  }
+});
