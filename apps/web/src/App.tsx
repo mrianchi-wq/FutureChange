@@ -38,6 +38,12 @@ export default function App() {
   const [newOwnerPassword, setNewOwnerPassword] = useState("");
   const [confirmOwnerPassword, setConfirmOwnerPassword] = useState("");
   const [securityActionPin, setSecurityActionPin] = useState("");
+  const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
+  const [recoveryReauthPassword, setRecoveryReauthPassword] = useState("");
+  const [recoveryEmail, setRecoveryEmail] = useState("");
+  const [recoveryCode, setRecoveryCode] = useState("");
+  const [recoveryNewPassword, setRecoveryNewPassword] = useState("");
+  const [recoveryConfirmPassword, setRecoveryConfirmPassword] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -183,6 +189,52 @@ export default function App() {
     } finally { setBusy(false); }
   }
 
+  async function regenerateOwnerRecoveryCodes(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      const { response, data } = await apiRequest("/auth/owner/recovery-codes/regenerate", {
+        currentPassword: recoveryReauthPassword
+      });
+      setRecoveryReauthPassword("");
+      if (!response.ok) throw new Error(data?.error ?? "Could not generate recovery codes.");
+      setRecoveryCodes(data.recoveryCodes ?? []);
+      setMessage("New one-time recovery codes generated. Store them offline now; they will not be shown again after leaving this screen.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not generate recovery codes.");
+    } finally { setBusy(false); }
+  }
+
+  async function recoverOwnerPassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (recoveryNewPassword !== recoveryConfirmPassword) {
+      setMessage("The new password and confirmation must match.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const { response, data } = await apiRequest("/auth/owner/password/recover", {
+        email: recoveryEmail,
+        recoveryCode,
+        newPassword: recoveryNewPassword,
+        confirmPassword: recoveryConfirmPassword
+      });
+      setRecoveryCode("");
+      setRecoveryNewPassword("");
+      setRecoveryConfirmPassword("");
+      if (!response.ok) throw new Error(data?.error ?? "Account recovery could not be completed.");
+      const session = await apiRequest("/auth/me");
+      if (!session.response.ok || !session.data?.user) throw new Error("Password was reset, but the new session could not be verified. Please sign in.");
+      setOwner(session.data.user as OwnerUser);
+      const status = await apiRequest("/auth/owner/security-pin/status");
+      if (status.response.ok) setPinCreated(Boolean(status.data?.configured));
+      setRecoveryCodes([]);
+      setMessage("Master Owner password recovered. All previous sessions were revoked. This device is now signed in.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Account recovery could not be completed.");
+    } finally { setBusy(false); }
+  }
+
   async function revokeOwnerSession(sessionId: string) {
     setBusy(true);
     try {
@@ -234,6 +286,11 @@ export default function App() {
       setCurrentOwnerPassword("");
       setNewOwnerPassword("");
       setConfirmOwnerPassword("");
+      setRecoveryCodes([]);
+      setRecoveryReauthPassword("");
+      setRecoveryCode("");
+      setRecoveryNewPassword("");
+      setRecoveryConfirmPassword("");
       setSessions([]);
       setSecurityEvents([]);
       setGrantIssued(false);
@@ -265,6 +322,21 @@ export default function App() {
             <input id="owner-password" type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} />
             <button type="submit" disabled={busy}>{busy ? "Checking…" : "Sign in securely"}</button>
           </form>
+          <section className="security-tools">
+            <h2>Recover Master Owner Account</h2>
+            <p className="session-note">Use one unused offline recovery code that you generated earlier. Recovery codes cannot be emailed or retrieved by support.</p>
+            <form className="security-form" onSubmit={recoverOwnerPassword}>
+              <label htmlFor="recovery-owner-email">Master Owner email</label>
+              <input id="recovery-owner-email" type="email" required value={recoveryEmail} onChange={e => setRecoveryEmail(e.target.value)} />
+              <label htmlFor="recovery-owner-code">One-time recovery code</label>
+              <input id="recovery-owner-code" type="password" minLength={48} maxLength={48} pattern="[a-f0-9]{48}" required value={recoveryCode} onChange={e => setRecoveryCode(e.target.value)} />
+              <label htmlFor="recovery-owner-new-password">New password (12–128 characters)</label>
+              <input id="recovery-owner-new-password" type="password" autoComplete="new-password" minLength={12} maxLength={128} required value={recoveryNewPassword} onChange={e => setRecoveryNewPassword(e.target.value)} />
+              <label htmlFor="recovery-owner-confirm-password">Confirm new password</label>
+              <input id="recovery-owner-confirm-password" type="password" autoComplete="new-password" minLength={12} maxLength={128} required value={recoveryConfirmPassword} onChange={e => setRecoveryConfirmPassword(e.target.value)} />
+              <button type="submit" disabled={busy}>Recover Master Owner Password</button>
+            </form>
+          </section>
         ) : (
           owner.role === "master_owner" ? <div className="owner-session">
             <p className="session-note">Signed in as {owner.email}</p>
@@ -298,6 +370,18 @@ export default function App() {
                     <input id="owner-confirm-password" type="password" autoComplete="new-password" minLength={12} maxLength={128} required value={confirmOwnerPassword} onChange={e => setConfirmOwnerPassword(e.target.value)} />
                     <button type="submit" disabled={busy}>Change Owner Password</button>
                   </form>
+                  <h2>Offline Password Recovery Codes</h2>
+                  <p className="session-note">Generate one-time codes while signed in. Save them securely offline. Anyone with one unused code and your Owner email can reset the Owner password.</p>
+                  <form className="security-form" onSubmit={regenerateOwnerRecoveryCodes}>
+                    <label htmlFor="owner-recovery-reauth">Re-enter Master Owner password</label>
+                    <input id="owner-recovery-reauth" type="password" minLength={12} maxLength={128} required value={recoveryReauthPassword} onChange={e => setRecoveryReauthPassword(e.target.value)} />
+                    <button type="submit" disabled={busy}>Generate 10 New Recovery Codes</button>
+                  </form>
+                  {recoveryCodes.length > 0 && <div className="session-item">
+                    <p><strong>Save these codes now. They are displayed only once.</strong></p>
+                    <ol>{recoveryCodes.map(code => <li key={code}><code>{code}</code></li>)}</ol>
+                    <p className="session-note">Generating another set invalidates all previous unused codes. Do not share these codes.</p>
+                  </div>}
                   <h2>Change Security PIN</h2>
                   <form className="security-form" onSubmit={changeOwnerPin}>
                     <label htmlFor="owner-pin-change">New PIN (6–12 digits)</label>
