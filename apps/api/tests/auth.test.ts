@@ -734,3 +734,56 @@ test("a concurrent failed-login lockout blocks session creation after a valid pa
   }
 });
 
+test("Master Owner offline recovery code is consumed once and rejects replay", async () => {
+  const ownerId = "00000000-0000-4000-8000-000000000001";
+  const recoveryCode = "a".repeat(48);
+  let consumed = false;
+  let passwordUpdates = 0;
+  let sessionsCreated = 0;
+  const writes: string[] = [];
+  const clientQuery = async (sql: string) => {
+    writes.push(sql);
+    if (sql.includes("SELECT rc.id, rc.user_id")) {
+      return consumed
+        ? { rows: [], rowCount: 0 }
+        : { rows: [{ id: "recovery-code-1", user_id: ownerId }], rowCount: 1 };
+    }
+    if (sql.includes("UPDATE owner_password_recovery_codes SET used_at = now() WHERE id = $1")) {
+      if (consumed) return { rows: [], rowCount: 0 };
+      consumed = true;
+      return { rows: [{ id: "recovery-code-1" }], rowCount: 1 };
+    }
+    if (sql.includes("UPDATE user_credentials")) passwordUpdates += 1;
+    if (sql.includes("INSERT INTO auth_sessions")) sessionsCreated += 1;
+    return { rows: [], rowCount: 1 };
+  };
+  const poolStub = {
+    query: async () => ({ rows: [], rowCount: 1 }),
+    connect: async () => ({ query: clientQuery, release: () => undefined })
+  } as unknown as Pool;
+  const app = Fastify({ logger: false });
+  await app.register(rateLimit, { global: false, hook: "preHandler" });
+  await registerAuthRoutes(app, poolStub);
+
+  const payload = {
+    email: "owner@example.com",
+    recoveryCode,
+    newPassword: "recovered-owner-password-value",
+    confirmPassword: "recovered-owner-password-value"
+  };
+  try {
+    const first = await app.inject({ method: "POST", url: "/auth/owner/password/recover", payload });
+    assert.equal(first.statusCode, 200);
+    assert.deepEqual(first.json(), { recovered: true, sessionsRevoked: true });
+
+    const replay = await app.inject({ method: "POST", url: "/auth/owner/password/recover", payload });
+    assert.equal(replay.statusCode, 400);
+    assert.deepEqual(replay.json(), { error: "Recovery could not be completed. Check the supplied details." });
+    assert.equal(passwordUpdates, 1, "replayed recovery code must not change the password again");
+    assert.equal(sessionsCreated, 1, "replayed recovery code must not create another session");
+    assert.equal(writes.filter(sql => sql.includes("SELECT rc.id, rc.user_id")).length, 2);
+  } finally {
+    await app.close();
+  }
+});
+
