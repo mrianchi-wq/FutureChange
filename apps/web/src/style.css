@@ -37,3 +37,34 @@ footer{border-top:1px solid #ffffff20;padding-top:20px}footer span{color:#d9b66d
 
 .security-form select{width:100%;padding:14px 15px;border:1px solid #ffffff35;border-radius:8px;background:#081225;color:#f4f6fb;font:inherit}
 .security-form select:focus{border-color:#d9b66d;outline:none;box-shadow:0 0 0 3px #d9b66d20}
+
+.applicant-session{margin-top:22px}
+.automation-panel{margin-top:28px;padding-top:28px;border-top:1px solid #ffffff20}
+.automation-heading h2{font:800 clamp(30px,5vw,44px)/1.12 Manrope,sans-serif;letter-spacing:-.04em;margin:14px 0}
+.automation-heading .intro{font-size:15px}
+.automation-notice{margin:22px 0;padding:15px 16px;border:1px solid #d9b66d66;border-radius:10px;background:#d9b66d12;color:#d9d5c8;font-size:13px;line-height:1.65}
+.permission-history,.automation-form{margin-top:28px}
+.permission-history h3,.automation-form h3{font:700 19px Manrope,sans-serif;margin:0 0 16px}
+.permission-card{padding:17px;margin:12px 0;border:1px solid #ffffff24;border-radius:10px;background:#0b172b}
+.permission-card-top{display:flex;justify-content:space-between;gap:12px;align-items:center}
+.permission-card p,.permission-card small,.muted{color:#aebbd0;font-size:13px;line-height:1.6}
+.permission-status{font-size:11px;text-transform:uppercase;letter-spacing:.1em;padding:5px 8px;border-radius:20px;background:#ffffff14;color:#c4d0e3}
+.status-active{color:#a8dfc2;background:#1b513a66}
+.status-paused{color:#e6c77f;background:#70531e55}
+.status-revoked,.status-expired{color:#e6a6a6;background:#6a292955}
+.permission-actions{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap}
+.permission-actions button{padding:9px 13px;font-size:12px}
+button.danger{background:transparent;color:#efaaaa;border-color:#d8797966}
+.automation-form{display:grid;gap:10px;padding:22px;border:1px solid #ffffff20;border-radius:12px;background:#0a162a88}
+.automation-form label{font-size:13px;color:#c3cee0;margin-top:8px}
+.automation-form input,.automation-form select{width:100%;min-width:0;padding:12px 13px;border:1px solid #ffffff35;border-radius:8px;background:#081225;color:#f4f6fb;font:inherit}
+.automation-form input:focus,.automation-form select:focus{border-color:#d9b66d;outline:none;box-shadow:0 0 0 3px #d9b66d20}
+.automation-form button{margin-top:12px;cursor:pointer}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.form-grid>div{display:grid;gap:8px}
+.choice-row{display:flex;gap:12px;flex-wrap:wrap}
+.automation-form .check-choice{display:flex;align-items:center;gap:7px;text-transform:capitalize}
+.check-choice input,.consent-check input{width:auto;accent-color:#d9b66d}
+.automation-form .consent-check{display:flex;gap:10px;align-items:flex-start;line-height:1.65;padding:14px;border:1px solid #ffffff24;border-radius:9px;background:#ffffff08}
+.automation-form .consent-check input{margin-top:4px;flex:0 0 auto}
+@media(max-width:600px){.automation-form{padding:16px}.form-grid{grid-template-columns:1fr}.permission-card-top{align-items:flex-start;flex-direction:column}.automation-heading .intro{font-size:14px}}
