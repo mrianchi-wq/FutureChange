@@ -410,3 +410,68 @@ test("Master Owner PIN change requires password reauthentication and stores a ne
     await app.close();
   }
 });
+
+
+test("Owner security session inventory is restricted to Master Owner accounts", async () => {
+  const poolStub = {
+    query: async (sql: string) => {
+      if (sql.includes("FROM auth_sessions s")) {
+        return { rows: [{
+          id: "member-1", email: "member@example.com",
+          display_name: "Member", role: null
+        }], rowCount: 1 };
+      }
+      throw new Error("ordinary account must not query Owner session inventory");
+    }
+  } as unknown as Pool;
+  const app = Fastify({ logger: false });
+  await app.register(rateLimit, { global: false, hook: "preHandler" });
+  await registerAuthRoutes(app, poolStub);
+  try {
+    const response = await app.inject({
+      method: "GET", url: "/auth/owner/security/sessions",
+      headers: { cookie: "fc_session=member-session" }
+    });
+    assert.equal(response.statusCode, 403);
+  } finally {
+    await app.close();
+  }
+});
+
+test("Owner session revocation cannot proceed without a fresh security grant", async () => {
+  const owner = {
+    id: "00000000-0000-4000-8000-000000000001",
+    email: "owner@example.com", display_name: "Owner", role: "master_owner"
+  };
+  const poolQuery = async (sql: string) => {
+    if (sql.includes("FROM auth_sessions s")) return { rows: [owner], rowCount: 1 };
+    return { rows: [], rowCount: 1 };
+  };
+  const clientQuery = async (sql: string) => {
+    if (sql.includes("SELECT id FROM auth_sessions")) return { rows: [{ id: "session-1" }], rowCount: 1 };
+    if (sql.includes("UPDATE owner_action_grants")) return { rows: [], rowCount: 0 };
+    if (sql.includes("SELECT token_hash FROM auth_sessions")) {
+      throw new Error("session revocation must not run without a grant");
+    }
+    return { rows: [], rowCount: 1 };
+  };
+  const poolStub = {
+    query: poolQuery,
+    connect: async () => ({ query: clientQuery, release: () => undefined })
+  } as unknown as Pool;
+  const app = Fastify({ logger: false });
+  await app.register(rateLimit, { global: false, hook: "preHandler" });
+  await registerAuthRoutes(app, poolStub);
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/auth/owner/security/sessions/00000000-0000-4000-8000-000000000002/revoke",
+      headers: { cookie: "fc_session=active-owner-session; fc_owner_action=missing-grant" },
+      payload: {}
+    });
+    assert.equal(response.statusCode, 403);
+    assert.match(response.json().error, /Security PIN/);
+  } finally {
+    await app.close();
+  }
+});
