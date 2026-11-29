@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import type { Pool } from "pg";
 import { loadSession } from "./auth.js";
 import { withUserTransaction } from "./tenant-context.js";
+import { rankVacancies, type JobMatchScope, type VacancyCandidate } from "./job-matching.js";
 
 export const JOB_AGENT_CONSENT_VERSION = "advance-application-v1";
 
@@ -46,6 +47,65 @@ const scopeSchema = {
 } as const;
 
 export async function registerJobApplicationRoutes(app: FastifyInstance, pool: Pool): Promise<void> {
+  app.get(
+    "/job-applications/matches",
+    { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } },
+    async (request, reply) => {
+      const user = await loadSession(pool, request);
+      if (!user) return reply.code(401).send({ error: "Authentication required." });
+
+      const result = await withUserTransaction(pool, user.id, async client => {
+        const permissionResult = await client.query(
+          `SELECT id, scope
+             FROM applicant_automation_permissions
+            WHERE applicant_user_id = $1 AND status = 'active'
+              AND (expires_at IS NULL OR expires_at > now())
+            ORDER BY granted_at DESC
+            LIMIT 1`,
+          [user.id]
+        );
+        const permission = permissionResult.rows[0];
+        if (!permission) return { permission: null, matches: [] as unknown[] };
+
+        const scope = permission.scope as JobMatchScope;
+        const candidatesResult = await client.query(
+          `SELECT v.id, v.source_key, v.title, v.employer_name, v.location,
+                  v.work_mode, v.employment_type, v.description, v.keywords,
+                  v.salary_min, v.salary_currency, v.job_url, v.source_verified_at
+             FROM job_vacancies v
+             JOIN job_source_registry s ON s.source_key = v.source_key
+            WHERE v.status = 'open'
+              AND s.status = 'approved'
+              AND s.terms_reviewed_at IS NOT NULL
+              AND v.source_verified_at >= now() - interval '30 days'
+              AND (v.expires_at IS NULL OR v.expires_at > now())
+              AND v.source_key = ANY($1::text[])
+            ORDER BY v.updated_at DESC
+            LIMIT 200`,
+          [scope.approvedSources]
+        );
+        const matches = rankVacancies(scope, candidatesResult.rows as VacancyCandidate[])
+          .slice(0, 50)
+          .map(match => ({
+            vacancy: match.vacancy,
+            matchScore: match.score,
+            matchReasons: match.reasons
+          }));
+        return { permission, matches };
+      });
+
+      if (!result.permission) {
+        return reply.code(409).send({ error: "An active advance-application permission is required before matching can use your saved preferences." });
+      }
+      return reply.send({
+        matches: result.matches,
+        count: result.matches.length,
+        generatedAt: new Date().toISOString(),
+        submissionEnabled: false
+      });
+    }
+  );
+
   app.get<{ Querystring: { status?: string } }>(
     "/job-applications",
     {
