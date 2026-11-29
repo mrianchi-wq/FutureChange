@@ -22,7 +22,7 @@ const PASSWORD_MAX_BYTES = 128;
 
 type AuthBody = { email: string; password: string };
 type OwnerSetupBody = AuthBody & { displayName: string; setupToken: string };
-type SecurityPinBody = { pin: string; confirmPin?: string; scope?: OwnerActionScope };
+type SecurityPinBody = { pin: string; confirmPin?: string; scope?: OwnerActionScope; password?: string };
 type SessionUser = {
   id: string;
   email: string;
@@ -388,10 +388,11 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
         body: {
           type: "object",
           additionalProperties: false,
-          required: ["pin", "confirmPin"],
+          required: ["pin", "confirmPin", "password"],
           properties: {
             pin: { type: "string", minLength: 6, maxLength: 12, pattern: "^[0-9]+$" },
-            confirmPin: { type: "string", minLength: 6, maxLength: 12, pattern: "^[0-9]+$" }
+            confirmPin: { type: "string", minLength: 6, maxLength: 12, pattern: "^[0-9]+$" },
+            password: { type: "string", minLength: 12, maxLength: 128 }
           }
         }
       }
@@ -402,6 +403,21 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
       if (owner.role !== "master_owner") return reply.code(403).send({ error: "Master Owner access required." });
       if (!isValidOwnerSecurityPin(request.body.pin) || request.body.pin !== request.body.confirmPin) {
         return reply.code(400).send({ error: "PINs must match and contain 6 to 12 digits." });
+      }
+      if (!request.body.password || !validPassword(request.body.password)) {
+        return reply.code(400).send({ error: "Re-enter your Master Owner password to configure the Security PIN." });
+      }
+      const credentialResult = await pool.query<{ password_hash: string }>(
+        "SELECT password_hash FROM user_credentials WHERE user_id = $1",
+        [owner.id]
+      );
+      const passwordHash = credentialResult.rows[0]?.password_hash;
+      if (!passwordHash || !(await argon2.verify(passwordHash, request.body.password))) {
+        await pool.query(
+          "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'owner.security_pin.setup_reauth_failed', 'user', $1, 'denied')",
+          [owner.id]
+        );
+        return reply.code(401).send({ error: "Owner password verification failed." });
       }
 
       const pinHash = await argon2.hash(request.body.pin, {
