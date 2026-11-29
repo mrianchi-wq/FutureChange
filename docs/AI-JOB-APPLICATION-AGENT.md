@@ -1,6 +1,6 @@
 # FutureChange AI Job Application Agent
 
-**Status:** Approved product direction; requirements documented for future implementation.  
+**Status:** Approved product direction; initial applicant-owned database foundation committed on `stage-2-security-foundation`. API routes, applicant UI, matching, integrations, and notifications are not yet implemented.  
 **Approval:** The product owner selected advance permission (Option B): the AI may submit matching applications automatically within permission granted in advance by the individual applicant. Per-application approval is not the default.
 
 ## 1. Product objective
@@ -88,7 +88,7 @@ Minimize retained data, apply tenant isolation, and protect private CVs and docu
 
 ## 8. Implementation sequence
 
-1. Define shared types and database records for applicant automation permissions, job matches, application records, and audit events.
+1. [Partially complete] Add database records for versioned applicant automation permissions, application records, and application status/activity events. Job matching records and shared API types remain future work.
 2. Build applicant settings and the advance-permission consent/revocation UI.
 3. Build job matching and eligibility/limit checks.
 4. Build application preparation and truthful-answer validation.
@@ -97,6 +97,16 @@ Minimize retained data, apply tenant isolation, and protect private CVs and docu
 7. Connect Monitoring & Notification Intelligence for status, deadline, and failure alerts.
 8. Add abuse, privacy, tenant-isolation, revocation, quota, and integration failure tests.
 
-## 9. Not yet implemented or authorized
+## 9. Current implementation checkpoint
+
+Migration `database/006_job_application_foundation.sql` adds:
+- Versioned applicant automation permission records with JSON scope, daily/weekly limits, active/paused/revoked/expired states, and a database constraint allowing at most one active permission per applicant.
+- Applicant-owned job application records with supported-source identifiers, status, submission mode, idempotency key, and confirmation metadata.
+- Applicant-linked application status/activity events for history and notification processing.
+- Indexes for applicant history and status queries.
+
+The PostgreSQL CI workflow now applies migration 006 to its disposable database and asserts these tables and the single-active-permission index. This is schema-level groundwork only: no API endpoint, applicant-facing consent screen, automation worker, job-board integration, notification provider, or live submission behavior exists yet. No persistent database has been migrated.
+
+## 10. Not yet implemented or authorized
 
 This document records the approved product direction; it does not mean automated applications are live. No job-board integration, browser automation, external account connection, email/push delivery provider, or production service has been configured by this document. Each integration must be reviewed for terms, security, privacy, and technical feasibility before activation. Cloud provisioning and production deployment remain separate approval gates.
