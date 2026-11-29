@@ -22,6 +22,10 @@ function fixture(options: { authenticated?: boolean; permissionFound?: boolean }
     connect: async () => ({
       query: async (sql: string, params?: unknown[]) => {
         statements.push({ sql, params });
+        if (sql.includes("SELECT id FROM job_application_records")) {
+          // No matching row means this application does not belong to the authenticated applicant.
+          return { rows: [], rowCount: 0 };
+        }
         if (sql.includes("INSERT INTO applicant_automation_permissions")) {
           return { rows: [{
             id: PERMISSION_ID, status: "active", consent_version: JOB_AGENT_CONSENT_VERSION,
