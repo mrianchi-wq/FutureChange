@@ -186,7 +186,11 @@ The following changes have been implemented on `stage-2-security-foundation`:
 - Existing session revocation and security-audit access continue to consume scoped grants.
 - The web interface requests a fresh PIN for each sensitive Owner action and clears the PIN input after verification.
 - A route-level negative test checks that all three credential mutations return 403 and perform no credential/recovery-code writes when a PIN grant is missing.
-- The successful PIN-rotation test now supplies a session-bound grant.
+- Successful-path tests cover PIN rotation, Owner password change and recovery-code regeneration with scoped grants; they verify Argon2id password/PIN hashes and SHA-256-only recovery-code storage.
+- A recovery replay test verifies that a consumed offline code cannot be reused to change the password or create another session.
+- Login now atomically rechecks the account lockout state after password verification and before creating a session, closing a race where a concurrent failed login could lock the account after an initially unlocked read.
+- A regression test simulates that concurrent lockout and confirms no new session is issued.
+- The web form has a shared Security PIN field for the next sensitive action and clears it after verification.
 
 The offline recovery endpoint remains available without a PIN because it is the emergency path for an Owner who has lost access to the authenticated account. It still requires a valid unused recovery code and revokes previous sessions.
 
