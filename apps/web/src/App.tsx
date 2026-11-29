@@ -143,6 +143,18 @@ export default function App() {
     } finally { setBusy(false); }
   }
 
+  async function authorizeOwnerSecurityAction() {
+    if (!/^\\d{6,12}$/.test(securityActionPin)) {
+      throw new Error("Enter your 6–12 digit Security PIN before this sensitive action.");
+    }
+    const { response, data } = await apiRequest("/auth/owner/security-pin/verify", {
+      pin: securityActionPin, scope: "owner.security.manage"
+    });
+    setSecurityActionPin("");
+    if (!response.ok) throw new Error(data?.error ?? "Security PIN verification failed.");
+    return data;
+  }
+
   async function changeOwnerPin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!/^\d{6,12}$/.test(changePin) || changePin !== confirmChangePin) {
@@ -151,6 +163,7 @@ export default function App() {
     }
     setBusy(true);
     try {
+      await authorizeOwnerSecurityAction();
       const { response, data } = await apiRequest("/auth/owner/security-pin/change", {
         pin: changePin, confirmPin: confirmChangePin, password: changePinPassword
       });
@@ -171,6 +184,7 @@ export default function App() {
     }
     setBusy(true);
     try {
+      await authorizeOwnerSecurityAction();
       const { response, data } = await apiRequest("/auth/owner/password/change", {
         currentPassword: currentOwnerPassword,
         newPassword: newOwnerPassword,
@@ -193,6 +207,7 @@ export default function App() {
     event.preventDefault();
     setBusy(true);
     try {
+      await authorizeOwnerSecurityAction();
       const { response, data } = await apiRequest("/auth/owner/recovery-codes/regenerate", {
         currentPassword: recoveryReauthPassword
       });
@@ -362,6 +377,9 @@ export default function App() {
                 </form>
                 {grantIssued && <p className="success-note">A short-lived authorization cookie has been issued. It is single-use and limited to the selected purpose. Owner security actions require this grant on the backend.</p>}
                 <section className="security-tools">
+                  <p className="session-note">Enter your Security PIN here before each sensitive Owner action. Each verification authorizes one action only and expires after five minutes.</p>
+                  <label htmlFor="owner-action-pin">Security PIN for the next action</label>
+                  <input id="owner-action-pin" type="password" inputMode="numeric" pattern="[0-9]{6,12}" minLength={6} maxLength={12} autoComplete="off" required value={securityActionPin} onChange={e => setSecurityActionPin(e.target.value)} />
                   <h2>Change Master Owner Password</h2>
                   <form className="security-form" onSubmit={changeOwnerPassword}>
                     <label htmlFor="owner-current-password">Current password</label>
@@ -405,9 +423,7 @@ export default function App() {
                   </article>)}
                   <h2>Security Audit History</h2>
                   <form className="security-form" onSubmit={loadSecurityAudit}>
-                    <label htmlFor="owner-security-action-pin">Verify PIN to view security history</label>
-                    <input id="owner-security-action-pin" type="password" inputMode="numeric" minLength={6} maxLength={12} required value={securityActionPin} onChange={e => setSecurityActionPin(e.target.value)} />
-                    <button type="submit" disabled={busy}>View security history</button>
+                    <button type="submit" disabled={busy}>View security history using the PIN entered above</button>
                   </form>
                   {securityEvents.map(item => <article className="session-item" key={item.id}>
                     <p>{item.action.replace(/\./g, " · ")}</p>
@@ -435,7 +451,7 @@ export default function App() {
           </div>
         )}
         <p className="status-note" role="status">{message}</p>
-        {owner?.role === "master_owner" && <p className="notice">Never share your password or PIN in chat, email, screenshots or source code. The authorization grant is not yet wired into production Owner operations; those endpoints must call the backend grant checker before performing sensitive actions.</p>}
+        {owner?.role === "master_owner" && <p className="notice">Never share your password, PIN or recovery codes in chat, email, screenshots or source code. Current Owner credential and security-management actions require a fresh, single-use PIN grant. Future platform-administration mutations must receive the same backend enforcement before they are exposed.</p>}
       </section>
       <footer>FUTURECHANGE <span>·</span> SECURITY FOUNDATION <span>·</span> DEVELOPMENT PREVIEW</footer>
     </main>
