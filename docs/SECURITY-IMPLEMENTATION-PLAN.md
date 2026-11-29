@@ -155,3 +155,24 @@ Deployment/integration requirements remain:
 - this UI replaces the current landing-page component on the development branch and is not yet a production-ready multi-route account experience.
 
 The UI and API have not been built or run in an integrated environment. Do not treat the presence of the screen as proof that a PIN has been successfully created.
+
+
+### Scoped PIN authorization grants — implementation checkpoint
+
+Added migration `database/004_owner_action_grants.sql` and backend support:
+- PIN verification now requires a defined action scope and issues a cryptographically random five-minute authorization token in an HttpOnly, SameSite=Strict cookie.
+- Only the SHA-256 digest is stored in `owner_action_grants`; the raw grant is not returned in JSON.
+- `consumeOwnerActionGrant(pool, request, reply, requiredScope)` verifies the authenticated Master Owner session and atomically consumes a non-expired, unused grant bound to the exact requested scope.
+- Successful consumption and denied attempts are audited. Logout revokes outstanding grants and clears the grant cookie.
+- Added tests for one-time consumption and scope mismatch.
+
+The web screen now reads authenticated PIN-configuration status and can request a scoped verification grant. It explicitly warns that actual sensitive Owner operation routes still need to call the grant-consumption helper before acting. No sensitive business operation has been represented as protected until that integration exists.
+
+Outstanding security work:
+- PIN enrollment still needs a recent-password reauthentication challenge.
+- The five-failure lockout update and verification should be concurrency-tested against PostgreSQL; current in-memory mocks do not prove database race behavior.
+- The API helper must be applied to every sensitive Owner mutation, with route-specific scopes, before any such operations are enabled.
+- Add tests for expired grants, revoked sessions, non-owner sessions, lockout expiry and audit behavior.
+- The browser/API deployment origin and credentialed cookie configuration must be reviewed before deployment.
+- Migrations 002–004 have not been applied; no PIN or grant exists in a running database.
+- No integrated build or test result is claimed until the GitHub Actions run is observed and reviewed.
