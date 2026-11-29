@@ -135,20 +135,21 @@ export default function App() {
     <main className="shell">
       <nav className="nav">
         <div className="brand"><span className="mark">F</span> FUTURECHANGE</div>
-        <span className="nav-note">MASTER OWNER SECURITY</span>
+        <span className="nav-note">{owner?.role === "master_owner" ? "MASTER OWNER SECURITY" : "AI CAREER ASSISTANT"}</span>
       </nav>
       <section className="security-panel">
-        <p className="eyebrow">PRIVATE ADMINISTRATION</p>
-        <h1>Master Owner<br /><em>Security PIN</em></h1>
+        <p className="eyebrow">{owner?.role === "master_owner" ? "PRIVATE ADMINISTRATION" : "YOUR CAREER WORKSPACE"}</p>
+        <h1>{owner?.role === "master_owner" ? <>Master Owner<br /><em>Security PIN</em></> : <>FutureChange<br /><em>AI Career Assistant</em></>}</h1>
         <p className="intro">
-          Configure a separate security PIN for your FutureChange Master Owner account.
-          Your PIN is sent only to the authenticated API and is never written into this interface's storage.
+          {owner?.role === "master_owner"
+            ? "Configure a separate security PIN for your FutureChange Master Owner account. Your PIN is sent only to the authenticated API and is never written into this interface's storage."
+            : "Sign in to manage your job-search preferences and advance permission for AI-assisted applications."}
         </p>
         {!owner ? (
           <form className="security-form" onSubmit={signIn}>
-            <label htmlFor="owner-email">Master Owner email</label>
+            <label htmlFor="owner-email">Email address</label>
             <input id="owner-email" type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} />
-            <label htmlFor="owner-password">Master Owner password</label>
+            <label htmlFor="owner-password">Password</label>
             <input id="owner-password" type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} />
             <button type="submit" disabled={busy}>{busy ? "Checking…" : "Sign in securely"}</button>
           </form>
@@ -194,7 +195,7 @@ export default function App() {
           </div>
         )}
         <p className="status-note" role="status">{message}</p>
-        <p className="notice">Never share your password or PIN in chat, email, screenshots or source code. The authorization grant is not yet wired into production Owner operations; those endpoints must call the backend grant checker before performing sensitive actions.</p>
+        {owner?.role === "master_owner" && <p className="notice">Never share your password or PIN in chat, email, screenshots or source code. The authorization grant is not yet wired into production Owner operations; those endpoints must call the backend grant checker before performing sensitive actions.</p>}
       </section>
       <footer>FUTURECHANGE <span>·</span> SECURITY FOUNDATION <span>·</span> DEVELOPMENT PREVIEW</footer>
     </main>
