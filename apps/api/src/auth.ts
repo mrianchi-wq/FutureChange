@@ -1,0 +1,300 @@
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { Pool, PoolClient } from "pg";
+import argon2 from "argon2";
+
+const SESSION_COOKIE = "fc_session";
+const SESSION_TTL_SECONDS = 60 * 60 * 8;
+const PASSWORD_MIN_BYTES = 12;
+const PASSWORD_MAX_BYTES = 128;
+
+type AuthBody = { email: string; password: string };
+type OwnerSetupBody = AuthBody & { displayName: string; setupToken: string };
+type SessionUser = {
+  id: string;
+  email: string;
+  display_name: string | null;
+  role: string | null;
+};
+
+function normalizeEmail(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+function validEmail(value: string): boolean {
+  return value.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
+function validPassword(value: string): boolean {
+  const bytes = Buffer.byteLength(value, "utf8");
+  return bytes >= PASSWORD_MIN_BYTES && bytes <= PASSWORD_MAX_BYTES;
+}
+
+function digest(value: string): string {
+  return createHash("sha256").update(value, "utf8").digest("hex");
+}
+
+function cookieValue(request: FastifyRequest, name: string): string | null {
+  const header = request.headers.cookie;
+  if (!header) return null;
+  for (const part of header.split(";")) {
+    const separator = part.indexOf("=");
+    if (separator < 0) continue;
+    if (part.slice(0, separator).trim() === name) {
+      return decodeURIComponent(part.slice(separator + 1).trim());
+    }
+  }
+  return null;
+}
+
+function setSessionCookie(reply: FastifyReply, token: string): void {
+  const secure = process.env.NODE_ENV === "production" ? " Secure;" : "";
+  reply.header(
+    "Set-Cookie",
+    `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict;${secure} Max-Age=${SESSION_TTL_SECONDS}`
+  );
+}
+
+function clearSessionCookie(reply: FastifyReply): void {
+  const secure = process.env.NODE_ENV === "production" ? " Secure;" : "";
+  reply.header(
+    "Set-Cookie",
+    `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict;${secure} Max-Age=0`
+  );
+}
+
+function setupTokenMatches(provided: string, expected: string): boolean {
+  const left = Buffer.from(provided, "utf8");
+  const right = Buffer.from(expected, "utf8");
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
+async function createSession(pool: Pool, userId: string): Promise<string> {
+  const token = randomBytes(32).toString("base64url");
+  const tokenHash = digest(token);
+  await pool.query(
+    `INSERT INTO auth_sessions (user_id, token_hash, expires_at)
+     VALUES ($1, $2, now() + interval '8 hours')`,
+    [userId, tokenHash]
+  );
+  return token;
+}
+
+async function loadSession(pool: Pool, request: FastifyRequest): Promise<SessionUser | null> {
+  const token = cookieValue(request, SESSION_COOKIE);
+  if (!token || token.length > 200) return null;
+
+  const result = await pool.query<SessionUser>(
+    `SELECT u.id, u.email, u.display_name, pr.role
+       FROM auth_sessions s
+       JOIN app_users u ON u.id = s.user_id
+       LEFT JOIN platform_roles pr
+         ON pr.user_id = u.id AND pr.revoked_at IS NULL
+      WHERE s.token_hash = $1
+        AND s.revoked_at IS NULL
+        AND s.expires_at > now()
+      LIMIT 1`,
+    [digest(token)]
+  );
+  if (!result.rows[0]) return null;
+
+  await pool.query(
+    "UPDATE auth_sessions SET last_seen_at = now() WHERE token_hash = $1",
+    [digest(token)]
+  );
+  return result.rows[0];
+}
+
+function passwordBodySchema() {
+  return {
+    type: "object",
+    additionalProperties: false,
+    required: ["email", "password"],
+    properties: {
+      email: { type: "string", minLength: 3, maxLength: 254 },
+      password: { type: "string", minLength: 12, maxLength: 128 }
+    }
+  } as const;
+}
+
+export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Promise<void> {
+  app.post<{ Body: OwnerSetupBody }>(
+    "/auth/owner/setup",
+    {
+      config: { rateLimit: { max: 3, timeWindow: "1 hour" } },
+      schema: {
+        body: {
+          type: "object",
+          additionalProperties: false,
+          required: ["email", "password", "displayName", "setupToken"],
+          properties: {
+            email: { type: "string", minLength: 3, maxLength: 254 },
+            password: { type: "string", minLength: 12, maxLength: 128 },
+            displayName: { type: "string", minLength: 1, maxLength: 100 },
+            setupToken: { type: "string", minLength: 32, maxLength: 512 }
+          }
+        }
+      }
+    },
+    async (request, reply) => {
+      const expectedToken = process.env.OWNER_SETUP_TOKEN;
+      if (!expectedToken || expectedToken.length < 32) {
+        return reply.code(503).send({ error: "Owner setup is not configured." });
+      }
+
+      const email = normalizeEmail(request.body.email);
+      const displayName = request.body.displayName.trim();
+      if (!validEmail(email) || !displayName || !validPassword(request.body.password)) {
+        return reply.code(400).send({ error: "Please check the supplied details and password requirements." });
+      }
+      if (!setupTokenMatches(request.body.setupToken, expectedToken)) {
+        return reply.code(403).send({ error: "Owner setup is unavailable or the setup authorization is invalid." });
+      }
+
+      const client: PoolClient = await pool.connect();
+      let userId: string;
+      try {
+        await client.query("BEGIN");
+        const existing = await client.query(
+          "SELECT 1 FROM platform_roles WHERE role = 'master_owner' AND revoked_at IS NULL LIMIT 1"
+        );
+        if (existing.rowCount) {
+          await client.query("ROLLBACK");
+          return reply.code(409).send({ error: "Master Owner setup has already been completed." });
+        }
+
+        const user = await client.query<{ id: string }>(
+          "INSERT INTO app_users (email, display_name) VALUES ($1, $2) RETURNING id",
+          [email, displayName]
+        );
+        userId = user.rows[0].id;
+        const passwordHash = await argon2.hash(request.body.password, {
+          type: argon2.argon2id,
+          memoryCost: 19456,
+          timeCost: 2,
+          parallelism: 1
+        });
+        await client.query(
+          "INSERT INTO user_credentials (user_id, password_hash) VALUES ($1, $2)",
+          [userId, passwordHash]
+        );
+        await client.query(
+          "INSERT INTO platform_roles (user_id, role) VALUES ($1, 'master_owner')",
+          [userId]
+        );
+        await client.query(
+          "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'owner.bootstrap.completed', 'user', $1, 'success')",
+          [userId]
+        );
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK");
+        app.log.error({ err: error }, "Owner setup failed");
+        return reply.code(409).send({ error: "Owner setup could not be completed." });
+      } finally {
+        client.release();
+      }
+
+      const token = await createSession(pool, userId!);
+      setSessionCookie(reply, token);
+      return reply.code(201).send({
+        user: { id: userId!, email, displayName, role: "master_owner" }
+      });
+    }
+  );
+
+  app.post<{ Body: AuthBody }>(
+    "/auth/login",
+    {
+      config: { rateLimit: { max: 8, timeWindow: "15 minutes" } },
+      schema: { body: passwordBodySchema() }
+    },
+    async (request, reply) => {
+      const email = normalizeEmail(request.body.email);
+      if (!validEmail(email) || !validPassword(request.body.password)) {
+        return reply.code(401).send({ error: "Invalid email or password." });
+      }
+
+      const result = await pool.query<{
+        id: string;
+        email: string;
+        display_name: string | null;
+        password_hash: string;
+        failed_login_count: number;
+        locked_until: Date | null;
+        role: string | null;
+      }>(
+        `SELECT u.id, u.email, u.display_name, c.password_hash,
+                c.failed_login_count, c.locked_until, pr.role
+           FROM app_users u
+           JOIN user_credentials c ON c.user_id = u.id
+           LEFT JOIN platform_roles pr
+             ON pr.user_id = u.id AND pr.revoked_at IS NULL
+          WHERE u.email = $1
+          LIMIT 1`,
+        [email]
+      );
+      const account = result.rows[0];
+      const genericFailure = () => reply.code(401).send({ error: "Invalid email or password." });
+
+      if (!account || (account.locked_until && account.locked_until.getTime() > Date.now())) {
+        return genericFailure();
+      }
+
+      const matches = await argon2.verify(account.password_hash, request.body.password);
+      if (!matches) {
+        await pool.query(
+          `UPDATE user_credentials
+              SET failed_login_count = failed_login_count + 1,
+                  locked_until = CASE
+                    WHEN failed_login_count + 1 >= 10 THEN now() + interval '15 minutes'
+                    ELSE locked_until
+                  END,
+                  updated_at = now()
+            WHERE user_id = $1`,
+          [account.id]
+        );
+        await pool.query(
+          "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'auth.login.failed', 'user', $1, 'denied')",
+          [account.id]
+        );
+        return genericFailure();
+      }
+
+      await pool.query(
+        "UPDATE user_credentials SET failed_login_count = 0, locked_until = NULL, updated_at = now() WHERE user_id = $1",
+        [account.id]
+      );
+      await pool.query(
+        "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'auth.login.succeeded', 'user', $1, 'success')",
+        [account.id]
+      );
+
+      const token = await createSession(pool, account.id);
+      setSessionCookie(reply, token);
+      return reply.send({
+        user: { id: account.id, email: account.email, displayName: account.display_name, role: account.role }
+      });
+    }
+  );
+
+  app.get("/auth/me", async (request, reply) => {
+    const user = await loadSession(pool, request);
+    if (!user) return reply.code(401).send({ error: "Authentication required." });
+    return reply.send({
+      user: { id: user.id, email: user.email, displayName: user.display_name, role: user.role }
+    });
+  });
+
+  app.post("/auth/logout", async (request, reply) => {
+    const token = cookieValue(request, SESSION_COOKIE);
+    if (token && token.length <= 200) {
+      await pool.query(
+        "UPDATE auth_sessions SET revoked_at = now() WHERE token_hash = $1 AND revoked_at IS NULL",
+        [digest(token)]
+      );
+    }
+    clearSessionCookie(reply);
+    return reply.code(204).send();
+  });
+}
