@@ -1,0 +1,20 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap');
+:root{font-family:'DM Sans',sans-serif;color:#f4f6fb;background:#0c1427;font-synthesis:none}
+*{box-sizing:border-box}body{margin:0;min-width:320px;min-height:100vh;background:radial-gradient(ellipse at 78% 20%,#1e3b63 0,transparent 42%),linear-gradient(135deg,#0b1428,#101d36 58%,#0c1427)}
+.shell{max-width:1180px;margin:auto;padding:30px 6vw;min-height:100vh;display:flex;flex-direction:column}
+.nav{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #ffffff20;padding:12px 0 24px}
+.brand{font-weight:800;letter-spacing:.16em;font-size:13px;display:flex;align-items:center;gap:12px}
+.mark{display:grid;place-items:center;width:34px;height:34px;border:1px solid #d9b66d;color:#e6c77f;border-radius:10px;font-family:Manrope;font-size:20px}
+.nav-note,.eyebrow,footer{font-size:10px;letter-spacing:.2em;color:#9cacc5}
+.hero{margin:auto 0;padding:110px 0 120px;max-width:760px}
+.eyebrow{color:#dfbf78;font-weight:700}
+h1{font:800 clamp(42px,7vw,76px)/1.08 Manrope,sans-serif;letter-spacing:-.055em;margin:24px 0}
+h1 em{font-style:normal;color:#d9b66d}
+.intro{font-size:17px;line-height:1.8;color:#b9c5d8;max-width:610px}
+.actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:34px}
+button{padding:14px 18px;border:1px solid #d9b66d;border-radius:8px;background:#d9b66d;color:#101a2c;font-weight:700}
+button.secondary{background:transparent;color:#d9b66d;border-color:#ffffff40}
+button:disabled{opacity:.85;cursor:not-allowed}
+.notice{font-size:12px;color:#8192ac;margin-top:18px}
+footer{border-top:1px solid #ffffff20;padding-top:20px}footer span{color:#d9b66d;padding:0 8px}
+@media(max-width:600px){.shell{padding:22px 22px}.nav-note{display:none}.hero{padding:85px 0}.intro{font-size:15px}}
