@@ -138,3 +138,55 @@ test("Owner action grant cannot be consumed for a different scope", async () => 
 
   assert.equal(await consumeOwnerActionGrant(poolStub, request, reply, "billing.manage"), false);
 });
+
+
+test("successful Owner PIN verification issues only a hashed, scoped, session-bound grant", async () => {
+  const pinHash = await argon2.hash("246810", hashOptions);
+  const statements: Array<{ sql: string; params?: unknown[] }> = [];
+  const owner = {
+    id: "00000000-0000-4000-8000-000000000001",
+    email: "owner@example.com",
+    display_name: "Owner",
+    role: "master_owner"
+  };
+  const poolStub = {
+    query: async (sql: string, params?: unknown[]) => {
+      statements.push({ sql, params });
+      if (sql.includes("FROM auth_sessions s")) return { rows: [owner], rowCount: 1 };
+      if (sql.includes("SELECT pin_hash, failed_attempts, locked_until")) {
+        return { rows: [{ pin_hash: pinHash, failed_attempts: 0, locked_until: null }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 1 };
+    }
+  } as unknown as Pool;
+  const app = Fastify({ logger: false });
+  await app.register(rateLimit, { global: false, hook: "preHandler" });
+  await registerAuthRoutes(app, poolStub);
+
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/auth/owner/security-pin/verify",
+      headers: { cookie: "fc_session=active-session-token" },
+      payload: { pin: "246810", scope: "platform.settings.manage" }
+    });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json(), {
+      verified: true,
+      scope: "platform.settings.manage",
+      expiresInSeconds: 300
+    });
+    const cookie = response.headers["set-cookie"];
+    assert.ok(String(cookie).includes("fc_owner_action="));
+    assert.ok(String(cookie).includes("HttpOnly"));
+    assert.ok(String(cookie).includes("Max-Age=300"));
+    const grantInsert = statements.find(({ sql }) => sql.includes("INSERT INTO owner_action_grants"));
+    assert.ok(grantInsert);
+    assert.equal(grantInsert?.params?.[3], "platform.settings.manage");
+    assert.match(String(grantInsert?.params?.[1]), /^[a-f0-9]{64}$/);
+    assert.match(String(grantInsert?.params?.[2]), /^[a-f0-9]{64}$/);
+    assert.equal(response.body.includes(String(grantInsert?.params?.[2])), false);
+  } finally {
+    await app.close();
+  }
+});
