@@ -68,6 +68,7 @@ The branch contains additive migrations:
 3. `003_owner_security_pin.sql` — Owner PIN hash and failed-attempt lockout state.
 4. `004_owner_action_grants.sql` — hashed, session-bound, scoped, single-use Owner action grants.
 5. `005_workspace_invitations.sql` — expiring, revocable, email-bound invitations with hashed tokens.
+6. `006_job_application_foundation.sql` — applicant-owned, versioned advance-automation permissions, application records and status/activity events.
 
 A GitHub Actions PostgreSQL service job has been added to apply these migrations to a disposable PostgreSQL 16 database and assert that the expected security tables and single-active-Owner index exist. This CI database is ephemeral and is not a user or production database.
 
@@ -91,6 +92,15 @@ At the latest verified run (GitHub Actions run 46264463026), all twenty-one API 
 - Individuals can explicitly grant an organization access to a specified resource for a stated purpose, optionally with an expiry. Individuals can list and revoke only their own grants.
 - The authenticated user's ID is always used as the grant owner; caller-supplied identity fields do not change ownership.
 - These grant routes record consent but do not yet expose private documents to organizations. Resource-serving routes must separately enforce active, matching, purpose-bound grants.
+
+## Applicant-controlled AI job application permission foundation
+
+- Product owner approved advance permission (Option B): an applicant may authorize bounded automatic submissions in advance rather than approving every application individually.
+- Migration 006 stores versioned permission scope, approved profile version, daily/weekly limits, expiry and active/paused/revoked/expired state. It also creates applicant-owned application and status-event tables.
+- Authenticated API routes now list permission history, create a permission only with the current consent version and explicit confirmation, pause an active permission, and revoke an active or paused permission.
+- Permission ownership is derived only from the verified session. Grant/pause/revoke operations are audited. A unique partial index permits at most one active permission per applicant; stale expired active permissions are transitioned before a new grant is created.
+- The API foundation does not yet submit applications. Applicant-facing settings UI, matching/eligibility engine, quota enforcement at submission time, worker/queue, supported job-source integration, application tracking endpoints and notifications remain unimplemented.
+- No persistent database has been migrated and no external job-board credentials or integrations have been configured.
 
 ## Remaining security work
 
