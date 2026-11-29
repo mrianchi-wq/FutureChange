@@ -4,7 +4,7 @@ import Fastify from "fastify";
 import rateLimit from "@fastify/rate-limit";
 import argon2 from "argon2";
 import type { Pool } from "pg";
-import { registerAuthRoutes } from "../src/auth.js";
+import { isValidOwnerSecurityPin, registerAuthRoutes } from "../src/auth.js";
 
 const hashOptions = {
   type: argon2.argon2id,
@@ -77,4 +77,15 @@ test("incorrect password records a rolling counter without locking the account",
   } finally {
     await app.close();
   }
+});
+
+
+test("Master Owner Security PIN accepts only 6 to 12 decimal digits", () => {
+  assert.equal(isValidOwnerSecurityPin("123456"), true);
+  assert.equal(isValidOwnerSecurityPin("012345678901"), true);
+  assert.equal(isValidOwnerSecurityPin("12345"), false);
+  assert.equal(isValidOwnerSecurityPin("1234567890123"), false);
+  assert.equal(isValidOwnerSecurityPin("12a456"), false);
+  assert.equal(isValidOwnerSecurityPin("123 56"), false);
+  assert.equal(isValidOwnerSecurityPin(""), false);
 });
