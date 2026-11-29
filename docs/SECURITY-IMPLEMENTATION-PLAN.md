@@ -137,3 +137,21 @@ Important limitations and deployment gates:
 - These routes are API foundations, not a complete user-facing setup screen.
 - A successful verification currently returns a response only; it does not yet issue a short-lived, action-scoped authorization grant or protect sensitive Owner actions. Do not treat the PIN as an active enforcement barrier until that authorization layer and its tests are implemented.
 - Do not send a PIN through chat, source control, logs, environment variables, or support channels.
+
+
+### Master Owner PIN setup interface — branch implementation
+
+The web app now contains a development setup screen that:
+- signs in through the existing email/password API and verifies the returned session role is `master_owner`;
+- keeps the password and PIN only in component memory, clears the password after sign-in and clears PIN fields after successful setup/sign-out;
+- submits the PIN and confirmation over a credentialed HTTPS-capable API request;
+- does not place credentials in localStorage, URLs, analytics or source code.
+
+Deployment/integration requirements remain:
+- configure the web app and API behind the same origin/reverse proxy, or implement and review an explicit allowlisted CORS policy with credentials; do not use wildcard origins with credentialed requests;
+- apply migrations 002 and 003 only in a reviewed disposable development database before trying the setup flow;
+- provide the one-time owner bootstrap secret through secure deployment configuration, never through the repository or chat;
+- the PIN verification endpoint still does not issue an action-scoped authorization grant, and sensitive Owner operations are not yet gated on PIN verification;
+- this UI replaces the current landing-page component on the development branch and is not yet a production-ready multi-route account experience.
+
+The UI and API have not been built or run in an integrated environment. Do not treat the presence of the screen as proof that a PIN has been successfully created.
