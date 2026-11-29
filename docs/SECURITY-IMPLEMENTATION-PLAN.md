@@ -176,3 +176,6 @@ Outstanding security work:
 - The browser/API deployment origin and credentialed cookie configuration must be reviewed before deployment.
 - Migrations 002–004 have not been applied; no PIN or grant exists in a running database.
 - No integrated build or test result is claimed until the GitHub Actions run is observed and reviewed.
+
+
+Owner PIN enrollment now also requires the owner to re-enter their current password. The web setup form includes this reauthentication field and clears it after successful enrollment. This reduces the risk of a stolen active session being used to set an attacker-chosen PIN. Password reauthentication failures are audited without recording the submitted password.
