@@ -1,6 +1,6 @@
 # FutureChange AI Job Application Agent
 
-**Status:** Approved product direction; initial applicant-owned database foundation committed on `stage-2-security-foundation`. API routes, applicant UI, matching, integrations, and notifications are not yet implemented.  
+**Status:** Approved product direction; applicant-owned database foundation and authenticated permission-management API are implemented on `stage-2-security-foundation`. Applicant UI, matching, submission workers/integrations, application tracking routes, and notifications remain future work.  
 **Approval:** The product owner selected advance permission (Option B): the AI may submit matching applications automatically within permission granted in advance by the individual applicant. Per-application approval is not the default.
 
 ## 1. Product objective
@@ -88,7 +88,7 @@ Minimize retained data, apply tenant isolation, and protect private CVs and docu
 
 ## 8. Implementation sequence
 
-1. [Partially complete] Add database records for versioned applicant automation permissions, application records, and application status/activity events. Job matching records and shared API types remain future work.
+1. [Complete: schema/API foundation] Add versioned permission, application, and event tables plus authenticated permission grant/list/pause/revoke endpoints.
 2. Build applicant settings and the advance-permission consent/revocation UI.
 3. Build job matching and eligibility/limit checks.
 4. Build application preparation and truthful-answer validation.
@@ -105,8 +105,8 @@ Migration `database/006_job_application_foundation.sql` adds:
 - Applicant-linked application status/activity events for history and notification processing.
 - Indexes for applicant history and status queries.
 
-The PostgreSQL CI workflow now applies migration 006 to its disposable database and asserts these tables and the single-active-permission index. This is schema-level groundwork only: no API endpoint, applicant-facing consent screen, automation worker, job-board integration, notification provider, or live submission behavior exists yet. No persistent database has been migrated.
+The PostgreSQL CI workflow applies migration 006 to its disposable database and asserts these tables and the single-active-permission index. The API now provides authenticated endpoints to list permission history, grant a versioned advance permission, pause an active permission, and revoke an active or paused permission. Consent version, explicit confirmation, approved profile version/source allowlist, filters, salary currency, daily/weekly limits, and future expiry are validated. Permission records are always scoped to the authenticated applicant, and grant/pause/revoke actions are audited. The single-active-permission database index prevents overlapping active grants. These endpoints do not yet perform job matching or submit applications. No applicant-facing consent screen, automation worker, job-board integration, notification provider, or live submission behavior exists yet. No persistent database has been migrated.
 
 ## 10. Not yet implemented or authorized
 
-This document records the approved product direction; it does not mean automated applications are live. No job-board integration, browser automation, external account connection, email/push delivery provider, or production service has been configured by this document. Each integration must be reviewed for terms, security, privacy, and technical feasibility before activation. Cloud provisioning and production deployment remain separate approval gates.
+This document records the approved product direction and development foundations; it does not mean automated applications are live. No job-board integration, browser automation, external account connection, email/push delivery provider, or production service has been configured by this document. Each integration must be reviewed for terms, security, privacy, and technical feasibility before activation. Cloud provisioning and production deployment remain separate approval gates.
