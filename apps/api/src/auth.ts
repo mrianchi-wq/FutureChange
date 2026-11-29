@@ -520,6 +520,7 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
   });
 
   app.post("/auth/logout", async (request, reply) => {
+    const owner = await loadSession(pool, request);
     const token = cookieValue(request, SESSION_COOKIE);
     if (token && token.length <= 200) {
       await pool.query(
@@ -527,7 +528,14 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
         [digest(token)]
       );
     }
+    if (owner?.role === "master_owner") {
+      await pool.query(
+        "DELETE FROM owner_action_grants WHERE user_id = $1 AND consumed_at IS NULL",
+        [owner.id]
+      );
+    }
     clearSessionCookie(reply);
+    clearOwnerActionCookie(reply);
     return reply.code(204).send();
   });
 }
