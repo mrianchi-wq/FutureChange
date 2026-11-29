@@ -187,6 +187,7 @@ export default function App() {
                 <button type="submit" disabled={busy}>{busy ? "Securing…" : "Create Master Owner PIN"}</button>
               </form>
             )}
+            <ApplicantAutomation />
             <button type="button" className="secondary" onClick={signOut} disabled={busy}>Sign out</button>
           </div> : <div className="applicant-session">
             <p className="session-note">Signed in as {owner.email}</p>
