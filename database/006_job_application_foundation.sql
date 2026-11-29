@@ -86,4 +86,4 @@ COMMENT ON TABLE applicant_automation_permissions IS
 COMMENT ON TABLE job_application_records IS
   'Applicant-owned job application records. Agency access requires a separate explicit data-access grant.';
 COMMENT ON TABLE job_application_events IS
-  'Append-only application activity/status history for applicant review and notification processing.';
+  'Application activity/status history for applicant review and notification processing; immutability controls are a later hardening task.';
