@@ -529,25 +529,36 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
       const sessionToken = cookieValue(request, SESSION_COOKIE);
       if (!sessionToken) return reply.code(401).send({ error: "Authentication required." });
       const grantToken = randomBytes(32).toString("base64url");
-      await pool.query(
-        "DELETE FROM owner_action_grants WHERE user_id = $1 AND (expires_at <= now() OR consumed_at IS NOT NULL)",
-        [owner.id]
-      );
-      // Keep only one outstanding authorization for this owner session. This
-      // prevents an older still-valid cookie from surviving a new PIN check.
-      await pool.query(
-        "DELETE FROM owner_action_grants WHERE user_id = $1 AND session_token_hash = $2 AND consumed_at IS NULL",
-        [owner.id, digest(sessionToken)]
-      );
-      await pool.query(
-        `INSERT INTO owner_action_grants (user_id, session_token_hash, token_hash, scope, expires_at)
-         VALUES ($1, $2, $3, $4, now() + interval '5 minutes')`,
-        [owner.id, digest(sessionToken), digest(grantToken), request.body.scope]
-      );
-      await pool.query(
-        "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome, metadata) VALUES ($1, 'owner.security_pin.verified', 'user', $1, 'success', jsonb_build_object('scope', $2))",
-        [owner.id, request.body.scope]
-      );
+      const grantClient = await pool.connect();
+      try {
+        await grantClient.query("BEGIN");
+        await grantClient.query(
+          "DELETE FROM owner_action_grants WHERE user_id = $1 AND (expires_at <= now() OR consumed_at IS NOT NULL)",
+          [owner.id]
+        );
+        // Keep only one outstanding authorization for this owner session. The
+        // delete and insert share a transaction so parallel PIN checks cannot
+        // leave multiple usable grants behind.
+        await grantClient.query(
+          "DELETE FROM owner_action_grants WHERE user_id = $1 AND session_token_hash = $2 AND consumed_at IS NULL",
+          [owner.id, digest(sessionToken)]
+        );
+        await grantClient.query(
+          `INSERT INTO owner_action_grants (user_id, session_token_hash, token_hash, scope, expires_at)
+           VALUES ($1, $2, $3, $4, now() + interval '5 minutes')`,
+          [owner.id, digest(sessionToken), digest(grantToken), request.body.scope]
+        );
+        await grantClient.query(
+          "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome, metadata) VALUES ($1, 'owner.security_pin.verified', 'user', $1, 'success', jsonb_build_object('scope', $2))",
+          [owner.id, request.body.scope]
+        );
+        await grantClient.query("COMMIT");
+      } catch (error) {
+        try { await grantClient.query("ROLLBACK"); } catch { /* preserve original error */ }
+        throw error;
+      } finally {
+        grantClient.release();
+      }
       setOwnerActionCookie(reply, grantToken);
       return reply.send({ verified: true, scope: request.body.scope, expiresInSeconds: OWNER_ACTION_GRANT_TTL_SECONDS });
     }
