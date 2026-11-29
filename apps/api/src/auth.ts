@@ -435,6 +435,7 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
       const owner = await loadSession(pool, request);
       if (!owner) return reply.code(401).send({ error: "Authentication required." });
       if (owner.role !== "master_owner") return reply.code(403).send({ error: "Master Owner access required." });
+      clearOwnerActionCookie(reply);
       if (!isValidOwnerSecurityPin(request.body.pin) || request.body.pin !== request.body.confirmPin) {
         return reply.code(400).send({ error: "PINs must match and contain 6 to 12 digits." });
       }
@@ -679,7 +680,13 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
       `SELECT id, action, target_type, outcome, metadata, created_at
          FROM audit_events
         WHERE actor_user_id = $1
-          AND (action LIKE 'owner.security.%' OR action LIKE 'owner.action_grant.%' OR action LIKE 'auth.%')
+          AND (
+            action LIKE 'owner.security.%'
+            OR action LIKE 'owner.action_grant.%'
+            OR action LIKE 'owner.password.%'
+            OR action LIKE 'owner.recovery_codes.%'
+            OR action LIKE 'auth.%'
+          )
         ORDER BY created_at DESC
         LIMIT 100`,
       [owner.id]
@@ -777,6 +784,7 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
       const owner = await loadSession(pool, request);
       if (!owner) return reply.code(401).send({ error: "Authentication required." });
       if (owner.role !== "master_owner") return reply.code(403).send({ error: "Master Owner access required." });
+      clearOwnerActionCookie(reply);
       const credentials = await pool.query<{ password_hash: string }>(
         "SELECT password_hash FROM user_credentials WHERE user_id = $1",
         [owner.id]
