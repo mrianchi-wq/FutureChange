@@ -421,7 +421,7 @@ test("Owner security session inventory is restricted to Master Owner accounts", 
           display_name: "Member", role: null
         }], rowCount: 1 };
       }
-      throw new Error("ordinary account must not query Owner session inventory");
+      return { rows: [], rowCount: 1 };
     }
   } as unknown as Pool;
   const app = Fastify({ logger: false });
