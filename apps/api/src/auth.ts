@@ -241,7 +241,19 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
       const account = result.rows[0];
       const genericFailure = () => reply.code(401).send({ error: "Invalid email or password." });
 
-      if (!account || (account.locked_until && account.locked_until.getTime() > Date.now())) {
+      if (!account) {
+        // Record the failed attempt without storing the submitted email address.
+        await pool.query(
+          "INSERT INTO audit_events (actor_user_id, action, target_type, outcome) VALUES (NULL, 'auth.login.failed', 'account', 'denied')"
+        );
+        return genericFailure();
+      }
+
+      if (account.locked_until && account.locked_until.getTime() > Date.now()) {
+        await pool.query(
+          "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'auth.login.blocked', 'user', $1, 'denied')",
+          [account.id]
+        );
         return genericFailure();
       }
 
