@@ -69,6 +69,7 @@ The branch contains additive migrations:
 4. `004_owner_action_grants.sql` — hashed, session-bound, scoped, single-use Owner action grants.
 5. `005_workspace_invitations.sql` — expiring, revocable, email-bound invitations with hashed tokens.
 6. `006_job_application_foundation.sql` — applicant-owned, versioned advance-automation permissions, application records and status/activity events.
+7. `007_job_matching_catalog.sql` — reviewed job-source registry and vacancy catalogue for read-only applicant matching.
 
 A GitHub Actions PostgreSQL service job has been added to apply these migrations to a disposable PostgreSQL 16 database and assert that the expected security tables and single-active-Owner index exist. This CI database is ephemeral and is not a user or production database.
 
