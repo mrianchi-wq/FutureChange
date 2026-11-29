@@ -166,3 +166,42 @@ test("granting a fresh permission expires stale active permissions first", async
     assert.ok(insertIndex > expireIndex, "stale active permission must be expired before the new active permission is inserted");
   } finally { await app.close(); }
 });
+
+test("application history is available only to an authenticated applicant", async () => {
+  const unauthenticated = fixture({ authenticated: false });
+  const deniedApp = await appFor(unauthenticated.pool);
+  try {
+    const denied = await deniedApp.inject({ method: "GET", url: "/job-applications" });
+    assert.equal(denied.statusCode, 401);
+  } finally { await deniedApp.close(); }
+
+  const authenticated = fixture();
+  const app = await appFor(authenticated.pool);
+  try {
+    const response = await app.inject({
+      method: "GET",
+      url: "/job-applications",
+      headers: { cookie: "fc_session=valid-session" }
+    });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json().applications, []);
+    const query = authenticated.statements.find(x => x.sql.includes("FROM job_application_records"));
+    assert.ok(query);
+    assert.equal(query?.params?.[0], USER_ID, "history must be scoped to the authenticated applicant");
+  } finally { await app.close(); }
+});
+
+test("application event history does not reveal another applicant's application", async () => {
+  const stub = fixture();
+  const app = await appFor(stub.pool);
+  try {
+    const response = await app.inject({
+      method: "GET",
+      url: `/job-applications/${PERMISSION_ID}/events`,
+      headers: { cookie: "fc_session=valid-session" }
+    });
+    assert.equal(response.statusCode, 404);
+    const ownershipCheck = stub.statements.find(x => x.sql.includes("SELECT id FROM job_application_records"));
+    assert.deepEqual(ownershipCheck?.params, [PERMISSION_ID, USER_ID]);
+  } finally { await app.close(); }
+});
