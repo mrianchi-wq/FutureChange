@@ -1,0 +1,15 @@
+{
+  "name": "futurechange-platform",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": ["apps/*", "packages/*"],
+  "scripts": {
+    "dev": "concurrently -k \"npm:dev --workspace @futurechange/api\" \"npm:dev --workspace @futurechange/web\"",
+    "build": "npm run build --workspace @futurechange/shared && npm run build --workspace @futurechange/api && npm run build --workspace @futurechange/web",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.7.2"
+  }
+}
