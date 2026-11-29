@@ -47,7 +47,7 @@
 - The authenticated user ID must come from the verified server-side session, never from request body or headers.
 - Tenant-scoped code must use the provided transaction client for every query; it must not fall back to unscoped `pool.query`.
 
-This helper is a foundation only. No tenant business routes or RLS policies have yet been enabled.
+This helper is a foundation only. No tenant business routes or RLS policies have yet been enabled. The RLS rollout constraints and test matrix are documented in `docs/TENANT-ISOLATION-ROLLOUT.md`.
 
 ## Database migrations
 
@@ -68,7 +68,7 @@ The GitHub Actions workflow `.github/workflows/security-foundation.yml` runs:
 - API and web production builds;
 - disposable PostgreSQL migration and schema assertions.
 
-At the latest verified run, all nine API tests passed, workspace typechecking passed, and both API and web builds passed. The PostgreSQL 16 CI job also successfully applied migrations 001–004 to an ephemeral database and passed the security-schema assertions. These results verify the current branch in CI only; they do not represent a persistent or production database.
+At the latest verified run, all ten API tests passed, workspace typechecking passed, and both API and web builds passed. The PostgreSQL 16 CI job also successfully applied migrations 001–004 to an ephemeral database and passed the security-schema assertions. These results verify the current branch in CI only; they do not represent a persistent or production database.
 
 ## Remaining security work
 
