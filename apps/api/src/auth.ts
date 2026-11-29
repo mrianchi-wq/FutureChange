@@ -117,12 +117,13 @@ export async function consumeOwnerActionGrant(
     `UPDATE owner_action_grants
         SET consumed_at = now()
       WHERE user_id = $1
-        AND token_hash = $2
-        AND scope = $3
+        AND session_token_hash = $2
+        AND token_hash = $3
+        AND scope = $4
         AND consumed_at IS NULL
         AND expires_at > now()
       RETURNING id`,
-    [owner.id, digest(token), requiredScope]
+    [owner.id, digest(cookieValue(request, SESSION_COOKIE) ?? ""), digest(token), requiredScope]
   );
   clearOwnerActionCookie(reply);
   if (!consumed.rowCount) {
@@ -492,15 +493,17 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
         "UPDATE owner_security_credentials SET failed_attempts = 0, locked_until = NULL, updated_at = now() WHERE user_id = $1",
         [owner.id]
       );
+      const sessionToken = cookieValue(request, SESSION_COOKIE);
+      if (!sessionToken) return reply.code(401).send({ error: "Authentication required." });
       const grantToken = randomBytes(32).toString("base64url");
       await pool.query(
         "DELETE FROM owner_action_grants WHERE user_id = $1 AND (expires_at <= now() OR consumed_at IS NOT NULL)",
         [owner.id]
       );
       await pool.query(
-        `INSERT INTO owner_action_grants (user_id, token_hash, scope, expires_at)
-         VALUES ($1, $2, $3, now() + interval '5 minutes')`,
-        [owner.id, digest(grantToken), request.body.scope]
+        `INSERT INTO owner_action_grants (user_id, session_token_hash, token_hash, scope, expires_at)
+         VALUES ($1, $2, $3, $4, now() + interval '5 minutes')`,
+        [owner.id, digest(sessionToken), digest(grantToken), request.body.scope]
       );
       await pool.query(
         "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome, metadata) VALUES ($1, 'owner.security_pin.verified', 'user', $1, 'success', jsonb_build_object('scope', $2))",
