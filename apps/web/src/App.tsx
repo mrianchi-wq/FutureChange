@@ -21,6 +21,7 @@ export default function App() {
   const [owner, setOwner] = useState<OwnerUser | null>(null);
   const [pin, setPin] = useState("");
   const [confirmPin, setConfirmPin] = useState("");
+  const [setupPassword, setSetupPassword] = useState("");
   const [verifyPin, setVerifyPin] = useState("");
   const [grantScope, setGrantScope] = useState("platform.settings.manage");
   const [grantIssued, setGrantIssued] = useState(false);
@@ -74,10 +75,11 @@ export default function App() {
     setBusy(true);
     setMessage("");
     try {
-      const { response, data } = await apiRequest("/auth/owner/security-pin/setup", { pin, confirmPin });
+      const { response, data } = await apiRequest("/auth/owner/security-pin/setup", { pin, confirmPin, password: setupPassword });
       if (!response.ok) throw new Error(data?.error ?? "PIN setup failed.");
       setPin("");
       setConfirmPin("");
+      setSetupPassword("");
       setPinCreated(true);
       setMessage("Your Master Owner Security PIN has been created. Keep it private.");
     } catch (error) {
@@ -173,6 +175,8 @@ export default function App() {
                 <input id="owner-pin" type="password" inputMode="numeric" pattern="[0-9]{6,12}" minLength={6} maxLength={12} autoComplete="new-password" required value={pin} onChange={e => setPin(e.target.value)} />
                 <label htmlFor="owner-pin-confirm">Confirm Security PIN</label>
                 <input id="owner-pin-confirm" type="password" inputMode="numeric" pattern="[0-9]{6,12}" minLength={6} maxLength={12} autoComplete="new-password" required value={confirmPin} onChange={e => setConfirmPin(e.target.value)} />
+                <label htmlFor="owner-setup-password">Re-enter Master Owner password</label>
+                <input id="owner-setup-password" type="password" autoComplete="current-password" minLength={12} maxLength={128} required value={setupPassword} onChange={e => setSetupPassword(e.target.value)} />
                 <button type="submit" disabled={busy}>{busy ? "Securing…" : "Create Master Owner PIN"}</button>
               </form>
             )}
