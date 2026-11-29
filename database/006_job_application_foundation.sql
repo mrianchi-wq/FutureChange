@@ -30,7 +30,7 @@ CREATE INDEX idx_applicant_automation_permissions_history
 CREATE TABLE job_application_records (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   applicant_user_id uuid NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
-  permission_id uuid REFERENCES applicant_automation_permissions(id) ON DELETE SET NULL,
+  permission_id uuid,
   source_key text NOT NULL CHECK (length(source_key) BETWEEN 1 AND 120),
   external_job_id text,
   job_title text NOT NULL CHECK (length(job_title) BETWEEN 1 AND 240),
@@ -50,6 +50,10 @@ CREATE TABLE job_application_records (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (applicant_user_id, idempotency_key),
+  UNIQUE (id, applicant_user_id),
+  FOREIGN KEY (permission_id, applicant_user_id)
+    REFERENCES applicant_automation_permissions(id, applicant_user_id)
+    ON DELETE SET NULL (permission_id),
   CHECK (job_url IS NULL OR job_url ~ '^https?://'),
   CHECK (submitted_at IS NULL OR status IN (
     'submitted','received','under_review','interview_requested',
@@ -66,13 +70,16 @@ CREATE INDEX idx_job_applications_permission
 CREATE TABLE job_application_events (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   application_id uuid NOT NULL REFERENCES job_application_records(id) ON DELETE CASCADE,
-  applicant_user_id uuid NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+  applicant_user_id uuid NOT NULL,
   event_type text NOT NULL CHECK (length(event_type) BETWEEN 1 AND 100),
   from_status text,
   to_status text,
   source_key text,
   details jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(details) = 'object'),
-  occurred_at timestamptz NOT NULL DEFAULT now()
+  occurred_at timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY (application_id, applicant_user_id)
+    REFERENCES job_application_records(id, applicant_user_id)
+    ON DELETE CASCADE
 );
 
 CREATE INDEX idx_job_application_events_applicant_time
