@@ -480,3 +480,31 @@ test("Owner session revocation cannot proceed without a fresh security grant", a
     await app.close();
   }
 });
+
+
+test("login enforces an active account lockout and records the denial", async () => {
+  const passwordHash = await argon2.hash("correct-password-for-locked-account", hashOptions);
+  const account = {
+    id: "00000000-0000-4000-8000-000000000009",
+    email: "locked@example.com",
+    display_name: "Locked",
+    password_hash: passwordHash,
+    failed_login_count: 10,
+    locked_until: new Date(Date.now() + 60_000),
+    role: null
+  };
+  const { app, statements } = await buildApp(account);
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/auth/login",
+      payload: { email: account.email, password: "correct-password-for-locked-account" }
+    });
+    assert.equal(response.statusCode, 401);
+    assert.deepEqual(response.json(), { error: "Invalid email or password." });
+    assert.ok(statements.some(({ sql }) => sql.includes("auth.login.locked")));
+    assert.equal(statements.some(({ sql }) => sql.includes("INSERT INTO auth_sessions")), false);
+  } finally {
+    await app.close();
+  }
+});
