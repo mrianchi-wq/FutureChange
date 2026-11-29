@@ -34,3 +34,6 @@ footer{border-top:1px solid #ffffff20;padding-top:20px}footer span{color:#d9b66d
 .status-note{min-height:24px;margin-top:18px;color:#e6c77f}
 .success-note{padding:14px;border:1px solid #6ba98b66;border-radius:8px;color:#a8dfc2;background:#183a3033;line-height:1.6}
 @media(max-width:600px){.security-panel{padding:56px 0}.security-panel .intro{font-size:15px}}
+
+.security-form select{width:100%;padding:14px 15px;border:1px solid #ffffff35;border-radius:8px;background:#081225;color:#f4f6fb;font:inherit}
+.security-form select:focus{border-color:#d9b66d;outline:none;box-shadow:0 0 0 3px #d9b66d20}
