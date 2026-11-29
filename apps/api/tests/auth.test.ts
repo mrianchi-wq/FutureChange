@@ -284,7 +284,7 @@ test("Owner PIN setup stores only an Argon2id hash and never persists the submit
     assert.equal(storedValues.length, 1);
     const persistedPinHash = String(storedValues[0][1]);
     assert.notEqual(persistedPinHash, pin);
-    assert.match(persistedPinHash, /^\\$argon2id\\$/);
+    assert.equal(persistedPinHash.startsWith("$argon2id$"), true);
     assert.equal(await argon2.verify(persistedPinHash, pin), true);
     assert.equal(JSON.stringify(storedValues).includes(ownerPassword), false);
     assert.equal(JSON.stringify(storedValues).includes(pin), false);
