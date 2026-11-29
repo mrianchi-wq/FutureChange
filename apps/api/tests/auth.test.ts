@@ -50,7 +50,7 @@ test("unknown-account login performs dummy verification and returns generic fail
   }
 });
 
-test("incorrect password records a rolling counter without locking the account", async () => {
+test("incorrect password increments a rolling counter and applies the lockout threshold", async () => {
   const passwordHash = await argon2.hash("a-different-correct-password", hashOptions);
   const account = {
     id: "00000000-0000-4000-8000-000000000001",
@@ -72,8 +72,9 @@ test("incorrect password records a rolling counter without locking the account",
     const counterUpdate = statements.find(({ sql }) => sql.includes("UPDATE user_credentials"));
     assert.ok(counterUpdate, "failed login should update the counter");
     assert.match(counterUpdate!.sql, /updated_at < now\(\) - interval '15 minutes'/);
-    assert.match(counterUpdate!.sql, /locked_until = NULL/);
-    assert.doesNotMatch(counterUpdate!.sql, />=\s*10/);
+    assert.match(counterUpdate!.sql, /locked_until = CASE/);
+    assert.match(counterUpdate!.sql, />=\s*10/);
+    assert.match(counterUpdate!.sql, /interval '15 minutes'/);
   } finally {
     await app.close();
   }
