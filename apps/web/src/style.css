@@ -80,3 +80,8 @@ button.danger{background:transparent;color:#efaaaa;border-color:#d8797966}
 .status-interview_requested,.status-assessment_requested{color:#e6c77f;background:#70531e55}
 .status-selected{color:#a8dfc2;background:#1b513a66}
 .status-rejected,.status-failed,.status-blocked{color:#efaaaa;background:#6a292955}
+
+.job-match-results{margin-top:30px}
+.match-score{font-size:11px;font-weight:700;color:#a8dfc2;background:#1b513a66;padding:6px 9px;border-radius:20px;white-space:nowrap}
+.match-card ul{margin:8px 0;padding-left:19px;color:#c5d1e2;font-size:12px;line-height:1.8}
+.match-card>small{display:block;margin-top:8px;color:#8f9fb8;font-size:11px;line-height:1.6}
