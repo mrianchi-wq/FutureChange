@@ -18,3 +18,19 @@ button:disabled{opacity:.85;cursor:not-allowed}
 .notice{font-size:12px;color:#8192ac;margin-top:18px}
 footer{border-top:1px solid #ffffff20;padding-top:20px}footer span{color:#d9b66d;padding:0 8px}
 @media(max-width:600px){.shell{padding:22px 22px}.nav-note{display:none}.hero{padding:85px 0}.intro{font-size:15px}}
+
+
+.security-panel{width:100%;max-width:620px;margin:auto;padding:64px 0}
+.security-panel h1{font-size:clamp(38px,6vw,62px)}
+.security-form{display:grid;gap:10px;margin-top:28px}
+.security-form label{font-size:13px;color:#c3cee0;margin-top:8px}
+.security-form input{width:100%;padding:14px 15px;border:1px solid #ffffff35;border-radius:8px;background:#081225;color:#f4f6fb;font:inherit;outline:none}
+.security-form input:focus{border-color:#d9b66d;box-shadow:0 0 0 3px #d9b66d20}
+.security-form button{margin-top:12px;cursor:pointer}
+.security-form button:disabled,.owner-session button:disabled{opacity:.6;cursor:wait}
+.owner-session{margin-top:20px}
+.owner-session>.secondary{margin-top:16px;cursor:pointer}
+.session-note,.status-note{font-size:13px;color:#b9c5d8;line-height:1.6}
+.status-note{min-height:24px;margin-top:18px;color:#e6c77f}
+.success-note{padding:14px;border:1px solid #6ba98b66;border-radius:8px;color:#a8dfc2;background:#183a3033;line-height:1.6}
+@media(max-width:600px){.security-panel{padding:56px 0}.security-panel .intro{font-size:15px}}
