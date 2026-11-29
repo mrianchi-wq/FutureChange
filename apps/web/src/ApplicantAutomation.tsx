@@ -1,0 +1,220 @@
+import { FormEvent, useCallback, useEffect, useState } from "react";
+
+const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
+const CONSENT_VERSION = "advance-application-v1";
+
+type Permission = {
+  id: string;
+  consent_version: string;
+  scope: {
+    jobTitles?: string[];
+    keywords?: string[];
+    locations?: string[];
+    workModes?: string[];
+    employmentTypes?: string[];
+    approvedSources?: string[];
+    approvedProfileVersion?: string;
+    minimumSalary?: number;
+    salaryCurrency?: string;
+  };
+  max_applications_per_day: number;
+  max_applications_per_week: number;
+  status: "active" | "paused" | "revoked" | "expired";
+  granted_at: string;
+  expires_at?: string | null;
+  paused_at?: string | null;
+  revoked_at?: string | null;
+};
+
+async function request(path: string, method = "GET", body?: unknown) {
+  const response = await fetch(`${API_BASE}${path}`, {
+    method,
+    credentials: "include",
+    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body)
+  });
+  const data = response.status === 204 ? null : await response.json().catch(() => null);
+  return { response, data };
+}
+
+function splitList(value: string) {
+  return value.split(",").map(item => item.trim()).filter(Boolean);
+}
+
+export default function ApplicantAutomation() {
+  const [permissions, setPermissions] = useState<Permission[]>([]);
+  const [jobTitles, setJobTitles] = useState("");
+  const [keywords, setKeywords] = useState("");
+  const [locations, setLocations] = useState("");
+  const [sources, setSources] = useState("partner-board");
+  const [workModes, setWorkModes] = useState<string[]>(["remote", "hybrid", "on_site"]);
+  const [employmentTypes, setEmploymentTypes] = useState("full-time");
+  const [excludedEmployers, setExcludedEmployers] = useState("");
+  const [profileVersion, setProfileVersion] = useState("profile-v1");
+  const [minimumSalary, setMinimumSalary] = useState("");
+  const [salaryCurrency, setSalaryCurrency] = useState("INR");
+  const [dailyLimit, setDailyLimit] = useState(3);
+  const [weeklyLimit, setWeeklyLimit] = useState(10);
+  const [expiresAt, setExpiresAt] = useState("");
+  const [consent, setConsent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("Configure your job preferences before enabling automatic applications.");
+
+  const refresh = useCallback(async () => {
+    const { response, data } = await request("/job-applications/automation-permissions");
+    if (!response.ok) throw new Error(data?.error ?? "Could not load automation permissions.");
+    setPermissions((data?.permissions ?? []) as Permission[]);
+  }, []);
+
+  useEffect(() => {
+    refresh().catch(error => setMessage(error instanceof Error ? error.message : "Could not load permissions."));
+  }, [refresh]);
+
+  async function grantPermission(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!consent) {
+      setMessage("Please read and confirm the advance-permission statement before continuing.");
+      return;
+    }
+    const titles = splitList(jobTitles);
+    const places = splitList(locations);
+    const sourceList = splitList(sources);
+    if (!titles.length || !places.length || !sourceList.length || !profileVersion.trim()) {
+      setMessage("Add at least one job title, location, approved source and profile version.");
+      return;
+    }
+    if (dailyLimit > weeklyLimit) {
+      setMessage("Your daily application limit cannot exceed your weekly limit.");
+      return;
+    }
+    setBusy(true);
+    setMessage("");
+    try {
+      const scope: Permission["scope"] = {
+        jobTitles: titles,
+        keywords: splitList(keywords),
+        locations: places,
+        workModes: workModes as Array<"remote" | "hybrid" | "on_site">,
+        employmentTypes: splitList(employmentTypes),
+        excludedEmployers: splitList(excludedEmployers),
+        approvedSources: sourceList,
+        approvedProfileVersion: profileVersion.trim()
+      };
+      if (minimumSalary.trim()) {
+        const salary = Number(minimumSalary);
+        if (!Number.isFinite(salary) || salary < 0) throw new Error("Enter a valid minimum salary.");
+        scope.minimumSalary = salary;
+        scope.salaryCurrency = salaryCurrency;
+      }
+      const payload = {
+        consentVersion: CONSENT_VERSION,
+        consentConfirmed: true,
+        scope,
+        maxApplicationsPerDay: dailyLimit,
+        maxApplicationsPerWeek: weeklyLimit,
+        ...(expiresAt ? { expiresAt: new Date(expiresAt).toISOString() } : {})
+      };
+      const { response, data } = await request("/job-applications/automation-permissions", "POST", payload);
+      if (!response.ok) throw new Error(data?.error ?? "Could not enable automation.");
+      setConsent(false);
+      await refresh();
+      setMessage("Advance permission saved. Automatic submissions are not active yet; the job-matching and submission services are still being developed.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not save permission.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function changePermission(id: string, action: "pause" | "revoke") {
+    setBusy(true);
+    setMessage("");
+    try {
+      const { response, data } = await request(`/job-applications/automation-permissions/${id}/${action}`, "POST", {});
+      if (!response.ok) throw new Error(data?.error ?? `Could not ${action} permission.`);
+      await refresh();
+      setMessage(action === "pause" ? "Permission paused. Future automation must not proceed under this permission." : "Permission revoked. Future automation must stop under this permission.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Permission update failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function toggleMode(mode: string) {
+    setWorkModes(current => current.includes(mode) ? current.filter(item => item !== mode) : [...current, mode]);
+  }
+
+  return (
+    <section className="automation-panel">
+      <div className="automation-heading">
+        <p className="eyebrow">AI CAREER ASSISTANT</p>
+        <h2>Automatic Job Applications</h2>
+        <p className="intro">Give FutureChange AI advance permission to apply to matching jobs within the limits you choose. You can pause or revoke permission at any time.</p>
+      </div>
+
+      <div className="automation-notice">
+        <strong>Development preview:</strong> This screen records your authorization only. Job matching, application submission, and employer-status notifications are not live yet.
+      </div>
+
+      <div className="permission-history">
+        <h3>Your automation permissions</h3>
+        {permissions.length === 0 ? <p className="muted">No automation permission has been created.</p> : permissions.map(permission => (
+          <article className="permission-card" key={permission.id}>
+            <div className="permission-card-top">
+              <strong>{permission.scope.jobTitles?.join(", ") || "Job preferences"}</strong>
+              <span className={`permission-status status-${permission.status}`}>{permission.status.replace("_", " ")}</span>
+            </div>
+            <p>{permission.scope.locations?.join(", ") || "No location"} · {permission.max_applications_per_day}/day · {permission.max_applications_per_week}/week</p>
+            <small>Granted {new Date(permission.granted_at).toLocaleString()}</small>
+            {permission.status === "active" && (
+              <div className="permission-actions">
+                <button type="button" className="secondary" disabled={busy} onClick={() => changePermission(permission.id, "pause")}>Pause</button>
+                <button type="button" className="danger" disabled={busy} onClick={() => changePermission(permission.id, "revoke")}>Revoke</button>
+              </div>
+            )}
+          </article>
+        ))}
+      </div>
+
+      {!permissions.some(item => item.status === "active") && (
+        <form className="automation-form" onSubmit={grantPermission}>
+          <h3>Set your application rules</h3>
+          <label>Job titles (comma-separated)</label>
+          <input value={jobTitles} onChange={event => setJobTitles(event.target.value)} placeholder="HR Assistant, Recruitment Coordinator" required />
+          <label>Skills and keywords</label>
+          <input value={keywords} onChange={event => setKeywords(event.target.value)} placeholder="recruitment, customer service, administration" />
+          <label>Preferred locations (comma-separated)</label>
+          <input value={locations} onChange={event => setLocations(event.target.value)} placeholder="Remote, Guwahati, Shillong" required />
+          <label>Work mode</label>
+          <div className="choice-row">
+            {(["remote", "hybrid", "on_site"] as const).map(mode => (
+              <label className="check-choice" key={mode}><input type="checkbox" checked={workModes.includes(mode)} onChange={() => toggleMode(mode)} /> {mode.replace("_", " ")}</label>
+            ))}
+          </div>
+          <label>Employment types</label>
+          <input value={employmentTypes} onChange={event => setEmploymentTypes(event.target.value)} placeholder="full-time, contract" />
+          <label>Employers to exclude (comma-separated)</label>
+          <input value={excludedEmployers} onChange={event => setExcludedEmployers(event.target.value)} placeholder="Optional" />
+          <label>Approved job-source identifiers</label>
+          <input value={sources} onChange={event => setSources(event.target.value)} placeholder="partner-board" required />
+          <label>CV / career profile version to use</label>
+          <input value={profileVersion} onChange={event => setProfileVersion(event.target.value)} placeholder="profile-v1" required />
+          <div className="form-grid">
+            <div><label>Minimum salary (optional)</label><input type="number" min="0" value={minimumSalary} onChange={event => setMinimumSalary(event.target.value)} placeholder="No minimum" /></div>
+            <div><label>Currency</label><select value={salaryCurrency} onChange={event => setSalaryCurrency(event.target.value)}><option value="INR">INR</option><option value="USD">USD</option><option value="GBP">GBP</option><option value="CAD">CAD</option><option value="AUD">AUD</option></select></div>
+          </div>
+          <div className="form-grid">
+            <div><label>Maximum applications per day</label><input type="number" min="1" max="100" value={dailyLimit} onChange={event => setDailyLimit(Number(event.target.value))} /></div>
+            <div><label>Maximum applications per week</label><input type="number" min="1" max="500" value={weeklyLimit} onChange={event => setWeeklyLimit(Number(event.target.value))} /></div>
+          </div>
+          <label>Permission expiry (optional)</label>
+          <input type="datetime-local" value={expiresAt} onChange={event => setExpiresAt(event.target.value)} />
+          <label className="consent-check"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} /> I authorize FutureChange AI to submit matching job applications automatically within the filters, approved sources, profile version and application limits shown above. I understand I can pause or revoke this permission, and that unknown answers must never be guessed.</label>
+          <button type="submit" disabled={busy || !consent}>{busy ? "Saving permission…" : "Grant advance permission"}</button>
+        </form>
+      )}
+      <p className="status-note" role="status">{message}</p>
+    </section>
+  );
+}
