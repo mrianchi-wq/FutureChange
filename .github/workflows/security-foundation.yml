@@ -1,0 +1,34 @@
+name: FutureChange security foundation
+
+on:
+  push:
+    branches:
+      - stage-2-security-foundation
+  pull_request:
+    branches:
+      - main
+      - stage-2-security-foundation
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install
+      - name: Typecheck workspaces
+        run: npm run typecheck
+      - name: Run API tests
+        run: npm test --workspace @futurechange/api
+      - name: Build API
+        run: npm run build --workspace @futurechange/api
+      - name: Build web app
+        run: npm run build --workspace @futurechange/web
