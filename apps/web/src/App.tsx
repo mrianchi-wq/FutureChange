@@ -29,6 +29,12 @@ export default function App() {
   const [message, setMessage] = useState("Sign in with your Master Owner account to configure your Security PIN.");
   const [busy, setBusy] = useState(false);
   const [pinCreated, setPinCreated] = useState(false);
+  const [sessions, setSessions] = useState<Array<{ id: string; created_at: string; last_seen_at: string; expires_at: string; user_agent: string | null; current: boolean }>>([]);
+  const [securityEvents, setSecurityEvents] = useState<Array<{ id: string; action: string; target_type: string | null; outcome: string; created_at: string }>>([]);
+  const [changePin, setChangePin] = useState("");
+  const [confirmChangePin, setConfirmChangePin] = useState("");
+  const [changePinPassword, setChangePinPassword] = useState("");
+  const [securityActionPin, setSecurityActionPin] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -117,6 +123,72 @@ export default function App() {
     }
   }
 
+  async function loadSessions() {
+    setBusy(true);
+    try {
+      const { response, data } = await apiRequest("/auth/owner/security/sessions");
+      if (!response.ok) throw new Error(data?.error ?? "Could not load sessions.");
+      setSessions(data.sessions ?? []);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not load sessions.");
+    } finally { setBusy(false); }
+  }
+
+  async function changeOwnerPin(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!/^\\d{6,12}$/.test(changePin) || changePin !== confirmChangePin) {
+      setMessage("Enter matching new PINs containing 6–12 digits.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const { response, data } = await apiRequest("/auth/owner/security-pin/change", {
+        pin: changePin, confirmPin: confirmChangePin, password: changePinPassword
+      });
+      if (!response.ok) throw new Error(data?.error ?? "PIN change failed.");
+      setChangePin(""); setConfirmChangePin(""); setChangePinPassword("");
+      setGrantIssued(false);
+      setMessage("Security PIN changed. Existing unused Owner authorization grants were invalidated.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "PIN change failed.");
+    } finally { setBusy(false); }
+  }
+
+  async function revokeOwnerSession(sessionId: string) {
+    setBusy(true);
+    try {
+      const verified = await apiRequest("/auth/owner/security-pin/verify", {
+        pin: securityActionPin, scope: "owner.security.manage"
+      });
+      setSecurityActionPin("");
+      if (!verified.response.ok) throw new Error(verified.data?.error ?? "PIN verification failed.");
+      const result = await apiRequest("/auth/owner/security/sessions/" + sessionId + "/revoke", {});
+      if (!result.response.ok) throw new Error(result.data?.error ?? "Session revocation failed.");
+      setMessage("Selected session revoked.");
+      await loadSessions();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Session revocation failed.");
+    } finally { setBusy(false); }
+  }
+
+  async function loadSecurityAudit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      const verified = await apiRequest("/auth/owner/security-pin/verify", {
+        pin: securityActionPin, scope: "owner.security.manage"
+      });
+      setSecurityActionPin("");
+      if (!verified.response.ok) throw new Error(verified.data?.error ?? "PIN verification failed.");
+      const result = await apiRequest("/auth/owner/security/audit");
+      if (!result.response.ok) throw new Error(result.data?.error ?? "Could not load security history.");
+      setSecurityEvents(result.data.events ?? []);
+      setMessage("Security history loaded.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not load security history.");
+    } finally { setBusy(false); }
+  }
+
   async function signOut() {
     setBusy(true);
     try { await apiRequest("/auth/logout", {}); } finally {
@@ -126,6 +198,12 @@ export default function App() {
       setSetupPassword("");
       setPassword("");
       setVerifyPin("");
+      setSecurityActionPin("");
+      setChangePin("");
+      setConfirmChangePin("");
+      setChangePinPassword("");
+      setSessions([]);
+      setSecurityEvents([]);
       setGrantIssued(false);
       setPinCreated(false);
       setMessage("Signed out.");
@@ -176,7 +254,38 @@ export default function App() {
                   </select>
                   <button type="submit" disabled={busy}>{busy ? "Verifying…" : "Verify Security PIN"}</button>
                 </form>
-                {grantIssued && <p className="success-note">A short-lived authorization cookie has been issued. It is single-use and limited to the selected purpose. Protected action endpoints still need to be connected to the backend grant checker.</p>}
+                {grantIssued && <p className="success-note">A short-lived authorization cookie has been issued. It is single-use and limited to the selected purpose. Owner security actions require this grant on the backend.</p>}
+                <section className="security-tools">
+                  <h2>Change Security PIN</h2>
+                  <form className="security-form" onSubmit={changeOwnerPin}>
+                    <label htmlFor="owner-pin-change">New PIN (6–12 digits)</label>
+                    <input id="owner-pin-change" type="password" inputMode="numeric" minLength={6} maxLength={12} required value={changePin} onChange={e => setChangePin(e.target.value)} />
+                    <label htmlFor="owner-pin-change-confirm">Confirm new PIN</label>
+                    <input id="owner-pin-change-confirm" type="password" inputMode="numeric" minLength={6} maxLength={12} required value={confirmChangePin} onChange={e => setConfirmChangePin(e.target.value)} />
+                    <label htmlFor="owner-pin-change-password">Re-enter Master Owner password</label>
+                    <input id="owner-pin-change-password" type="password" minLength={12} maxLength={128} required value={changePinPassword} onChange={e => setChangePinPassword(e.target.value)} />
+                    <button type="submit" disabled={busy}>Change Security PIN</button>
+                  </form>
+                  <h2>Active Login Sessions</h2>
+                  <button type="button" className="secondary" onClick={loadSessions} disabled={busy}>Refresh sessions</button>
+                  {sessions.map(session => <article className="session-item" key={session.id}>
+                    <p>{session.current ? "This device (current session)" : "Other login session"}</p>
+                    <small>Last active: {new Date(session.last_seen_at).toLocaleString()}</small>
+                    <small>Expires: {new Date(session.expires_at).toLocaleString()}</small>
+                    {session.user_agent && <small>{session.user_agent}</small>}
+                    {!session.current && <button type="button" className="secondary" disabled={busy} onClick={() => revokeOwnerSession(session.id)}>Revoke this session</button>}
+                  </article>)}
+                  <h2>Security Audit History</h2>
+                  <form className="security-form" onSubmit={loadSecurityAudit}>
+                    <label htmlFor="owner-security-action-pin">Verify PIN to view security history</label>
+                    <input id="owner-security-action-pin" type="password" inputMode="numeric" minLength={6} maxLength={12} required value={securityActionPin} onChange={e => setSecurityActionPin(e.target.value)} />
+                    <button type="submit" disabled={busy}>View security history</button>
+                  </form>
+                  {securityEvents.map(item => <article className="session-item" key={item.id}>
+                    <p>{item.action.replace(/\\./g, " · ")}</p>
+                    <small>{new Date(item.created_at).toLocaleString()} · {item.outcome}</small>
+                  </article>)}
+                </section>
               </>
             ) : (
               <form className="security-form" onSubmit={createPin}>
