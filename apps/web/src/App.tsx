@@ -34,6 +34,9 @@ export default function App() {
   const [changePin, setChangePin] = useState("");
   const [confirmChangePin, setConfirmChangePin] = useState("");
   const [changePinPassword, setChangePinPassword] = useState("");
+  const [currentOwnerPassword, setCurrentOwnerPassword] = useState("");
+  const [newOwnerPassword, setNewOwnerPassword] = useState("");
+  const [confirmOwnerPassword, setConfirmOwnerPassword] = useState("");
   const [securityActionPin, setSecurityActionPin] = useState("");
 
   useEffect(() => {
@@ -154,6 +157,32 @@ export default function App() {
     } finally { setBusy(false); }
   }
 
+  async function changeOwnerPassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (newOwnerPassword !== confirmOwnerPassword || newOwnerPassword.length < 12) {
+      setMessage("Enter matching new passwords containing at least 12 characters.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const { response, data } = await apiRequest("/auth/owner/password/change", {
+        currentPassword: currentOwnerPassword,
+        newPassword: newOwnerPassword,
+        confirmPassword: confirmOwnerPassword
+      });
+      setCurrentOwnerPassword("");
+      setNewOwnerPassword("");
+      setConfirmOwnerPassword("");
+      if (!response.ok) throw new Error(data?.error ?? "Password change failed.");
+      setGrantIssued(false);
+      setSecurityEvents([]);
+      setSessions([]);
+      setMessage("Master Owner password changed. All previous login sessions and authorization grants were revoked; this device received a new session.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Password change failed.");
+    } finally { setBusy(false); }
+  }
+
   async function revokeOwnerSession(sessionId: string) {
     setBusy(true);
     try {
@@ -202,6 +231,9 @@ export default function App() {
       setChangePin("");
       setConfirmChangePin("");
       setChangePinPassword("");
+      setCurrentOwnerPassword("");
+      setNewOwnerPassword("");
+      setConfirmOwnerPassword("");
       setSessions([]);
       setSecurityEvents([]);
       setGrantIssued(false);
@@ -256,6 +288,16 @@ export default function App() {
                 </form>
                 {grantIssued && <p className="success-note">A short-lived authorization cookie has been issued. It is single-use and limited to the selected purpose. Owner security actions require this grant on the backend.</p>}
                 <section className="security-tools">
+                  <h2>Change Master Owner Password</h2>
+                  <form className="security-form" onSubmit={changeOwnerPassword}>
+                    <label htmlFor="owner-current-password">Current password</label>
+                    <input id="owner-current-password" type="password" autoComplete="current-password" minLength={12} maxLength={128} required value={currentOwnerPassword} onChange={e => setCurrentOwnerPassword(e.target.value)} />
+                    <label htmlFor="owner-new-password">New password (12–128 characters)</label>
+                    <input id="owner-new-password" type="password" autoComplete="new-password" minLength={12} maxLength={128} required value={newOwnerPassword} onChange={e => setNewOwnerPassword(e.target.value)} />
+                    <label htmlFor="owner-confirm-password">Confirm new password</label>
+                    <input id="owner-confirm-password" type="password" autoComplete="new-password" minLength={12} maxLength={128} required value={confirmOwnerPassword} onChange={e => setConfirmOwnerPassword(e.target.value)} />
+                    <button type="submit" disabled={busy}>Change Owner Password</button>
+                  </form>
                   <h2>Change Security PIN</h2>
                   <form className="security-form" onSubmit={changeOwnerPin}>
                     <label htmlFor="owner-pin-change">New PIN (6–12 digits)</label>
