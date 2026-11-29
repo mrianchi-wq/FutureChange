@@ -1,12 +1,43 @@
 import Fastify from "fastify";
+import rateLimit from "@fastify/rate-limit";
+import { Pool } from "pg";
+import { registerAuthRoutes } from "./auth.js";
 
-const app = Fastify({ logger: true });
+const databaseUrl = process.env.DATABASE_URL;
+if (!databaseUrl) {
+  throw new Error("DATABASE_URL must be configured before the API can start.");
+}
+
+const pool = new Pool({
+  connectionString: databaseUrl,
+  max: 10,
+  idleTimeoutMillis: 30_000,
+  connectionTimeoutMillis: 5_000
+});
+
+const app = Fastify({
+  logger: {
+    redact: ["req.headers.authorization", "req.headers.cookie"]
+  },
+  bodyLimit: 16 * 1024
+});
+
+await app.register(rateLimit, {
+  global: false,
+  hook: "preHandler"
+});
 
 app.get("/health", async () => ({
   status: "ok",
   service: "futurechange-api",
-  version: "0.1.0"
+  version: "0.2.0"
 }));
+
+await registerAuthRoutes(app, pool);
+
+app.addHook("onClose", async () => {
+  await pool.end();
+});
 
 const port = Number(process.env.API_PORT ?? 4000);
 await app.listen({ port, host: "0.0.0.0" });
