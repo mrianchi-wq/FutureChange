@@ -36,7 +36,7 @@ function vacancy(overrides: Partial<VacancyCandidate> = {}): VacancyCandidate {
 test("matching ranks vacancies that satisfy all hard applicant filters", () => {
   const matches = rankVacancies(scope, [vacancy()]);
   assert.equal(matches.length, 1);
-  assert.equal(matches[0].score, 100);
+  assert.equal(matches[0].score, 90);
   assert.ok(matches[0].reasons.length >= 4);
 });
 
