@@ -194,7 +194,9 @@ The following changes have been implemented on `stage-2-security-foundation`:
 
 The offline recovery endpoint remains available without a PIN because it is the emergency path for an Owner who has lost access to the authenticated account. It still requires a valid unused recovery code and revokes previous sessions.
 
-The changes are awaiting CI verification at the latest branch head. This is development hardening only; it does not configure a live Owner account or create a password, PIN, or recovery code.
+**CI verification:** GitHub Actions run [46282428075](https://github.com/mrianchi-wq/FutureChange/actions/runs/46282428075) passed for code commit `dfbe98843989d258f70e3b1d51b2e9996e4bf312`: all 49 API tests passed, TypeScript checks passed, API and web production builds passed, and the PostgreSQL 16 disposable migration/schema job passed. This verifies the code commit above; it is not a production security certification. A later documentation-only commit records this result. The CodeQL analysis for the newest documentation commit should still be checked before release claims.
+
+This is development hardening only; it does not configure a live Owner account or create a password, PIN, or recovery code.
 
 ## Follow-up review — 2026-11-29
 
