@@ -7,8 +7,11 @@ BEGIN
      OR to_regclass('public.audit_events') IS NULL
      OR to_regclass('public.owner_security_credentials') IS NULL
      OR to_regclass('public.owner_action_grants') IS NULL
-     OR to_regclass('public.workspace_invitations') IS NULL THEN
-    RAISE EXCEPTION 'One or more FutureChange security tables are missing';
+     OR to_regclass('public.workspace_invitations') IS NULL
+     OR to_regclass('public.applicant_automation_permissions') IS NULL
+     OR to_regclass('public.job_application_records') IS NULL
+     OR to_regclass('public.job_application_events') IS NULL THEN
+    RAISE EXCEPTION 'One or more FutureChange security/application tables are missing';
   END IF;
 
   IF NOT EXISTS (
@@ -17,6 +20,14 @@ BEGIN
       AND indexname = 'idx_single_active_master_owner'
   ) THEN
     RAISE EXCEPTION 'Single active Master Owner unique index is missing';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_indexes
+    WHERE schemaname = 'public'
+      AND indexname = 'idx_applicant_one_active_automation_permission'
+  ) THEN
+    RAISE EXCEPTION 'Single active applicant automation permission index is missing';
   END IF;
 END;
 $$;
