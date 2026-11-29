@@ -123,6 +123,8 @@ export default function App() {
       setOwner(null);
       setPin("");
       setConfirmPin("");
+      setSetupPassword("");
+      setPassword("");
       setVerifyPin("");
       setGrantIssued(false);
       setPinCreated(false);
