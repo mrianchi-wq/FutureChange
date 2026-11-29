@@ -122,6 +122,14 @@ function passwordBodySchema() {
 }
 
 export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Promise<void> {
+  // A process-local dummy hash equalizes the expensive password-verification
+  // path for unknown accounts without introducing a permanent account lockout.
+  const dummyPasswordHash = await argon2.hash(randomBytes(32).toString("hex"), {
+    type: argon2.argon2id,
+    memoryCost: 19456,
+    timeCost: 2,
+    parallelism: 1
+  });
   app.post<{ Body: OwnerSetupBody }>(
     "/auth/owner/setup",
     {
@@ -225,11 +233,10 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
         display_name: string | null;
         password_hash: string;
         failed_login_count: number;
-        locked_until: Date | null;
         role: string | null;
       }>(
         `SELECT u.id, u.email, u.display_name, c.password_hash,
-                c.failed_login_count, c.locked_until, pr.role
+                c.failed_login_count, pr.role
            FROM app_users u
            JOIN user_credentials c ON c.user_id = u.id
            LEFT JOIN platform_roles pr
@@ -242,17 +249,12 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
       const genericFailure = () => reply.code(401).send({ error: "Invalid email or password." });
 
       if (!account) {
+        // Perform a dummy Argon2 verification so unknown accounts do not return
+        // substantially faster than accounts with an incorrect password.
+        await argon2.verify(dummyPasswordHash, request.body.password);
         // Record the failed attempt without storing the submitted email address.
         await pool.query(
           "INSERT INTO audit_events (actor_user_id, action, target_type, outcome) VALUES (NULL, 'auth.login.failed', 'account', 'denied')"
-        );
-        return genericFailure();
-      }
-
-      if (account.locked_until && account.locked_until.getTime() > Date.now()) {
-        await pool.query(
-          "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'auth.login.blocked', 'user', $1, 'denied')",
-          [account.id]
         );
         return genericFailure();
       }
@@ -261,11 +263,11 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
       if (!matches) {
         await pool.query(
           `UPDATE user_credentials
-              SET failed_login_count = failed_login_count + 1,
-                  locked_until = CASE
-                    WHEN failed_login_count + 1 >= 10 THEN now() + interval '15 minutes'
-                    ELSE locked_until
+              SET failed_login_count = CASE
+                    WHEN updated_at < now() - interval '15 minutes' THEN 1
+                    ELSE failed_login_count + 1
                   END,
+                  locked_until = NULL,
                   updated_at = now()
             WHERE user_id = $1`,
           [account.id]
