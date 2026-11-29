@@ -148,3 +148,21 @@ test("applicant cannot pause another account's permission", async () => {
     assert.deepEqual(update?.params, [PERMISSION_ID, USER_ID]);
   } finally { await app.close(); }
 });
+
+test("granting a fresh permission expires stale active permissions first", async () => {
+  const stub = fixture();
+  const app = await appFor(stub.pool);
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/job-applications/automation-permissions",
+      headers: { cookie: "fc_session=valid-session" },
+      payload: permissionPayload
+    });
+    assert.equal(response.statusCode, 201);
+    const expireIndex = stub.statements.findIndex(x => x.sql.includes("SET status = 'expired'"));
+    const insertIndex = stub.statements.findIndex(x => x.sql.includes("INSERT INTO applicant_automation_permissions"));
+    assert.ok(expireIndex >= 0);
+    assert.ok(insertIndex > expireIndex, "stale active permission must be expired before the new active permission is inserted");
+  } finally { await app.close(); }
+});
