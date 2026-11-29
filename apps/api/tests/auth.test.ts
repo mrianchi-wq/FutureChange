@@ -364,7 +364,7 @@ test("ordinary users cannot consume Master Owner action grants", async () => {
 });
 
 
-test("Master Owner PIN change requires password reauthentication and stores a new Argon2id hash", async () => {
+test("Master Owner PIN change requires a scoped PIN grant and password reauthentication", async () => {
   const ownerPassword = "owner-password-for-pin-rotation-test";
   const newPin = "753159";
   const passwordHash = await argon2.hash(ownerPassword, hashOptions);
@@ -383,6 +383,12 @@ test("Master Owner PIN change requires password reauthentication and stores a ne
   };
   const clientQuery = async (sql: string, params?: unknown[]) => {
     writes.push({ sql, params });
+    if (sql.includes("SELECT id FROM auth_sessions")) {
+      return { rows: [{ id: "session-1" }], rowCount: 1 };
+    }
+    if (sql.includes("UPDATE owner_action_grants")) {
+      return { rows: [{ id: "grant-1" }], rowCount: 1 };
+    }
     if (sql.includes("UPDATE owner_security_credentials")) {
       return { rows: [{ user_id: "00000000-0000-4000-8000-000000000001" }], rowCount: 1 };
     }
@@ -400,7 +406,7 @@ test("Master Owner PIN change requires password reauthentication and stores a ne
     const response = await app.inject({
       method: "POST",
       url: "/auth/owner/security-pin/change",
-      headers: { cookie: "fc_session=active-owner-session; fc_owner_action=stale-grant" },
+      headers: { cookie: "fc_session=active-owner-session; fc_owner_action=single-use-grant" },
       payload: { pin: newPin, confirmPin: newPin, password: ownerPassword }
     });
     assert.equal(response.statusCode, 200);
