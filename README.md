@@ -2,12 +2,17 @@
 
 **Build Your Career. Shape Your Future.**
 
-Initial source foundation for the FutureChange AI Career & Recruitment Technology platform.
+Stage 2 development foundation for the FutureChange AI Career & Recruitment Technology platform.
 
-## Status
-- Foundation scaffold only; not production-ready.
-- No cloud resources, external services, secrets, or live integrations are configured.
-- Architecture and commercial choices remain subject to owner approval.
+## Current development status
+- Active development is on `stage-2-security-foundation`; `main` is intentionally preserved.
+- Authentication, Master Owner security controls, workspace/organization onboarding, invitation workflows, individual data-access consent, and applicant-controlled automation permissions have development implementations.
+- Automated CI checks TypeScript, API tests, API/web builds, and additive migrations against a disposable PostgreSQL 16 database.
+- **Not production-ready:** PostgreSQL Row-Level Security (RLS) is not enabled; a restricted runtime database role is not configured; no persistent database, hosting, cloud resource, or deployment is configured.
+- The job-application agent does not submit applications yet. Submission workers, source integrations, submission-time quota enforcement, and tracking/notification workflows remain future work.
+- Shared production rate limiting, complete CSRF/origin controls, backup/restore testing, and independent security review remain release blockers.
+
+See [Stage 2 Security Implementation Plan](docs/SECURITY-IMPLEMENTATION-PLAN.md) and [Tenant Isolation Rollout](docs/TENANT-ISOLATION-ROLLOUT.md) for implementation details and release gates.
 
 ## Structure
 - `apps/web`: React + TypeScript web application
