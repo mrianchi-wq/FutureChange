@@ -685,3 +685,52 @@ test("Owner recovery-code regeneration consumes a PIN grant and stores only dige
   }
 });
 
+test("a concurrent failed-login lockout blocks session creation after a valid password check", async () => {
+  const password = "correct-password-for-login-race-test";
+  const passwordHash = await argon2.hash(password, hashOptions);
+  const account = {
+    id: "00000000-0000-4000-8000-000000000011",
+    email: "racing-owner@example.com",
+    display_name: "Racing account",
+    password_hash: passwordHash,
+    failed_login_count: 9,
+    locked_until: null,
+    role: null
+  };
+  const statements: string[] = [];
+  let sessionsCreated = 0;
+  const poolStub = {
+    query: async (sql: string) => {
+      statements.push(sql);
+      if (sql.includes("FROM app_users u") && sql.includes("JOIN user_credentials")) {
+        return { rows: [account], rowCount: 1 };
+      }
+      if (sql.includes("UPDATE user_credentials") && sql.includes("RETURNING user_id")) {
+        // Simulate another request setting locked_until after this request's
+        // initial account read but before it can issue a session.
+        return { rows: [], rowCount: 0 };
+      }
+      if (sql.includes("INSERT INTO auth_sessions")) sessionsCreated += 1;
+      return { rows: [], rowCount: 1 };
+    }
+  } as unknown as Pool;
+  const app = Fastify({ logger: false });
+  await app.register(rateLimit, { global: false, hook: "preHandler" });
+  await registerAuthRoutes(app, poolStub);
+
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/auth/login",
+      payload: { email: account.email, password }
+    });
+    assert.equal(response.statusCode, 401);
+    assert.deepEqual(response.json(), { error: "Invalid email or password." });
+    assert.equal(sessionsCreated, 0, "a stale unlocked account snapshot must not create a session");
+    assert.ok(statements.some(sql => sql.includes("auth.login.locked")));
+    assert.ok(statements.some(sql => sql.includes("locked_until <= now()") && sql.includes("RETURNING user_id")));
+  } finally {
+    await app.close();
+  }
+});
+
