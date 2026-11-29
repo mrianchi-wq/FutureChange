@@ -101,6 +101,21 @@ export async function registerJobApplicationRoutes(app: FastifyInstance, pool: P
 
       try {
         const permission = await withUserTransaction(pool, user.id, async client => {
+          const expired = await client.query(
+            `UPDATE applicant_automation_permissions
+                SET status = 'expired'
+              WHERE applicant_user_id = $1 AND status = 'active'
+                AND expires_at IS NOT NULL AND expires_at <= now()
+              RETURNING id`,
+            [user.id]
+          );
+          for (const row of expired.rows) {
+            await client.query(
+              `INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome)
+               VALUES ($1, 'job_agent.permission.expired', 'automation_permission', $2, 'success')`,
+              [user.id, row.id]
+            );
+          }
           const inserted = await client.query(
             `INSERT INTO applicant_automation_permissions
               (applicant_user_id, consent_version, scope, max_applications_per_day,
