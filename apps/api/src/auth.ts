@@ -24,6 +24,8 @@ type AuthBody = { email: string; password: string };
 type OwnerSetupBody = AuthBody & { displayName: string; setupToken: string };
 type SecurityPinBody = { pin: string; confirmPin?: string; scope?: OwnerActionScope; password?: string };
 type OwnerPasswordChangeBody = { currentPassword: string; newPassword: string; confirmPassword: string };
+type OwnerRecoveryCodesBody = { currentPassword: string };
+type OwnerPasswordRecoveryBody = { email: string; recoveryCode: string; newPassword: string; confirmPassword: string };
 export type SessionUser = {
   id: string;
   email: string;
@@ -757,6 +759,173 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
       }
       clearOwnerActionCookie(reply);
       return reply.send({ changed: true });
+    }
+  );
+
+  app.post<{ Body: OwnerRecoveryCodesBody }>(
+    "/auth/owner/recovery-codes/regenerate",
+    {
+      config: { rateLimit: { max: 3, timeWindow: "1 hour" } },
+      schema: {
+        body: {
+          type: "object", additionalProperties: false, required: ["currentPassword"],
+          properties: { currentPassword: { type: "string", minLength: 12, maxLength: 128 } }
+        }
+      }
+    },
+    async (request, reply) => {
+      const owner = await loadSession(pool, request);
+      if (!owner) return reply.code(401).send({ error: "Authentication required." });
+      if (owner.role !== "master_owner") return reply.code(403).send({ error: "Master Owner access required." });
+      const credentials = await pool.query<{ password_hash: string }>(
+        "SELECT password_hash FROM user_credentials WHERE user_id = $1",
+        [owner.id]
+      );
+      if (!credentials.rows[0] || !(await argon2.verify(credentials.rows[0].password_hash, request.body.currentPassword))) {
+        await pool.query(
+          "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'owner.recovery_codes.regeneration_denied', 'user', $1, 'denied')",
+          [owner.id]
+        );
+        return reply.code(401).send({ error: "Owner password verification failed." });
+      }
+
+      const codes = Array.from({ length: 10 }, () => randomBytes(24).toString("hex"));
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        await client.query(
+          "DELETE FROM owner_password_recovery_codes WHERE user_id = $1 AND used_at IS NULL",
+          [owner.id]
+        );
+        for (const code of codes) {
+          await client.query(
+            "INSERT INTO owner_password_recovery_codes (user_id, code_hash) VALUES ($1, $2)",
+            [owner.id, digest(code)]
+          );
+        }
+        await client.query(
+          "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome, metadata) VALUES ($1, 'owner.recovery_codes.regenerated', 'user', $1, 'success', jsonb_build_object('count', 10))",
+          [owner.id]
+        );
+        await client.query("COMMIT");
+      } catch (error) {
+        try { await client.query("ROLLBACK"); } catch { /* preserve original error */ }
+        throw error;
+      } finally {
+        client.release();
+      }
+      return reply.send({
+        recoveryCodes: codes,
+        warning: "These codes are shown once. Store them offline in a secure place. Generating new codes invalidates all previous unused codes."
+      });
+    }
+  );
+
+  app.post<{ Body: OwnerPasswordRecoveryBody }>(
+    "/auth/owner/password/recover",
+    {
+      config: { rateLimit: { max: 5, timeWindow: "1 hour" } },
+      schema: {
+        body: {
+          type: "object", additionalProperties: false,
+          required: ["email", "recoveryCode", "newPassword", "confirmPassword"],
+          properties: {
+            email: { type: "string", minLength: 3, maxLength: 254 },
+            recoveryCode: { type: "string", minLength: 48, maxLength: 48, pattern: "^[a-f0-9]{48}$" },
+            newPassword: { type: "string", minLength: 12, maxLength: 128 },
+            confirmPassword: { type: "string", minLength: 12, maxLength: 128 }
+          }
+        }
+      }
+    },
+    async (request, reply) => {
+      const email = normalizeEmail(request.body.email);
+      const { recoveryCode, newPassword, confirmPassword } = request.body;
+      if (!validEmail(email) || !validPassword(newPassword) || newPassword !== confirmPassword) {
+        return reply.code(400).send({ error: "Recovery could not be completed. Check the supplied details." });
+      }
+      const replacementPasswordHash = await argon2.hash(newPassword, {
+        type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1
+      });
+      const replacementSessionToken = randomBytes(32).toString("base64url");
+      const client = await pool.connect();
+      let recoveredUserId: string | null = null;
+      try {
+        await client.query("BEGIN");
+        const match = await client.query<{ id: string; user_id: string }>(
+          `SELECT rc.id, rc.user_id
+             FROM owner_password_recovery_codes rc
+             JOIN app_users u ON u.id = rc.user_id
+             JOIN platform_roles pr ON pr.user_id = u.id
+            WHERE lower(u.email) = $1
+              AND rc.code_hash = $2
+              AND rc.used_at IS NULL
+              AND pr.role = 'master_owner'
+              AND pr.revoked_at IS NULL
+            FOR UPDATE OF rc`,
+          [email, digest(recoveryCode)]
+        );
+        const recovery = match.rows[0];
+        if (!recovery) {
+          await client.query(
+            "INSERT INTO audit_events (actor_user_id, action, target_type, outcome) VALUES (NULL, 'owner.password.recovery_denied', 'owner_account', 'denied')"
+          );
+          await client.query("COMMIT");
+          return reply.code(400).send({ error: "Recovery could not be completed. Check the supplied details." });
+        }
+        recoveredUserId = recovery.user_id;
+        const consumed = await client.query(
+          "UPDATE owner_password_recovery_codes SET used_at = now() WHERE id = $1 AND used_at IS NULL RETURNING id",
+          [recovery.id]
+        );
+        if (!consumed.rowCount) {
+          await client.query("ROLLBACK");
+          return reply.code(400).send({ error: "Recovery could not be completed. Check the supplied details." });
+        }
+        await client.query(
+          "UPDATE owner_password_recovery_codes SET used_at = now() WHERE user_id = $1 AND used_at IS NULL",
+          [recovery.user_id]
+        );
+        const changed = await client.query(
+          `UPDATE user_credentials
+              SET password_hash = $2, password_changed_at = now(),
+                  password_version = password_version + 1,
+                  failed_login_count = 0, locked_until = NULL, updated_at = now()
+            WHERE user_id = $1
+            RETURNING user_id`,
+          [recovery.user_id, replacementPasswordHash]
+        );
+        if (!changed.rowCount) {
+          await client.query("ROLLBACK");
+          return reply.code(400).send({ error: "Recovery could not be completed. Check the supplied details." });
+        }
+        await client.query(
+          "UPDATE auth_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL",
+          [recovery.user_id]
+        );
+        await client.query(
+          "DELETE FROM owner_action_grants WHERE user_id = $1",
+          [recovery.user_id]
+        );
+        await client.query(
+          "INSERT INTO auth_sessions (user_id, token_hash, expires_at, user_agent) VALUES ($1, $2, now() + interval '8 hours', $3)",
+          [recovery.user_id, digest(replacementSessionToken), request.headers["user-agent"] ?? null]
+        );
+        await client.query(
+          "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'owner.password.recovered', 'user', $1, 'success')",
+          [recovery.user_id]
+        );
+        await client.query("COMMIT");
+      } catch (error) {
+        try { await client.query("ROLLBACK"); } catch { /* preserve original error */ }
+        throw error;
+      } finally {
+        client.release();
+      }
+      if (!recoveredUserId) return reply.code(400).send({ error: "Recovery could not be completed. Check the supplied details." });
+      setSessionCookie(reply, replacementSessionToken);
+      clearOwnerActionCookie(reply);
+      return reply.send({ recovered: true, sessionsRevoked: true });
     }
   );
 
