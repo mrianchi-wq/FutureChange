@@ -321,7 +321,7 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
       const owner = await loadSession(pool, request);
       if (!owner) return reply.code(401).send({ error: "Authentication required." });
       if (owner.role !== "master_owner") return reply.code(403).send({ error: "Master Owner access required." });
-      if (!validSecurityPin(request.body.pin) || request.body.pin !== request.body.confirmPin) {
+      if (!isValidOwnerSecurityPin(request.body.pin) || request.body.pin !== request.body.confirmPin) {
         return reply.code(400).send({ error: "PINs must match and contain 6 to 12 digits." });
       }
 
