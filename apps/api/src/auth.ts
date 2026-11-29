@@ -714,6 +714,9 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
       const owner = await loadSession(pool, request);
       if (!owner) return reply.code(401).send({ error: "Authentication required." });
       if (owner.role !== "master_owner") return reply.code(403).send({ error: "Master Owner access required." });
+      if (!(await consumeOwnerActionGrant(pool, request, reply, "owner.security.manage"))) {
+        return reply.code(403).send({ error: "Verify your Security PIN to authorize this action." });
+      }
       if (!isValidOwnerSecurityPin(request.body.pin) || request.body.pin !== request.body.confirmPin) {
         return reply.code(400).send({ error: "PINs must match and contain 6 to 12 digits." });
       }
@@ -784,7 +787,9 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
       const owner = await loadSession(pool, request);
       if (!owner) return reply.code(401).send({ error: "Authentication required." });
       if (owner.role !== "master_owner") return reply.code(403).send({ error: "Master Owner access required." });
-      clearOwnerActionCookie(reply);
+      if (!(await consumeOwnerActionGrant(pool, request, reply, "owner.security.manage"))) {
+        return reply.code(403).send({ error: "Verify your Security PIN to authorize this action." });
+      }
       const credentials = await pool.query<{ password_hash: string }>(
         "SELECT password_hash FROM user_credentials WHERE user_id = $1",
         [owner.id]
@@ -958,7 +963,9 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
       const owner = await loadSession(pool, request);
       if (!owner) return reply.code(401).send({ error: "Authentication required." });
       if (owner.role !== "master_owner") return reply.code(403).send({ error: "Master Owner access required." });
-      clearOwnerActionCookie(reply);
+      if (!(await consumeOwnerActionGrant(pool, request, reply, "owner.security.manage"))) {
+        return reply.code(403).send({ error: "Verify your Security PIN to authorize this action." });
+      }
 
       const { currentPassword, newPassword, confirmPassword } = request.body;
       if (!validPassword(currentPassword) || !validPassword(newPassword) || newPassword !== confirmPassword) {
