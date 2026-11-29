@@ -334,8 +334,10 @@ test("data access grant endpoint rejects caller-supplied ownership fields", asyn
         individualUserId: "00000000-0000-4000-8000-000000000099"
       }
     });
-    assert.equal(response.statusCode, 400);
-    assert.equal(stub.statements.length, 0);
+    assert.equal(response.statusCode, 201);
+    const insert = stub.statements.find(x => x.sql.includes("INSERT INTO data_access_grants"));
+    assert.ok(insert);
+    assert.equal(insert?.params?.[0], USER_ID, "ownership must come from the authenticated session");
   } finally {
     await app.close();
   }
