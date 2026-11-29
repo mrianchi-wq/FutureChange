@@ -136,7 +136,7 @@ export default function App() {
 
   async function changeOwnerPin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!/^\\d{6,12}$/.test(changePin) || changePin !== confirmChangePin) {
+    if (!/^\d{6,12}$/.test(changePin) || changePin !== confirmChangePin) {
       setMessage("Enter matching new PINs containing 6–12 digits.");
       return;
     }
@@ -282,7 +282,7 @@ export default function App() {
                     <button type="submit" disabled={busy}>View security history</button>
                   </form>
                   {securityEvents.map(item => <article className="session-item" key={item.id}>
-                    <p>{item.action.replace(/\\./g, " · ")}</p>
+                    <p>{item.action.replace(/\./g, " · ")}</p>
                     <small>{new Date(item.created_at).toLocaleString()} · {item.outcome}</small>
                   </article>)}
                 </section>
