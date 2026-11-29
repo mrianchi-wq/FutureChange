@@ -4,13 +4,25 @@ import type { Pool, PoolClient } from "pg";
 import argon2 from "argon2";
 
 const SESSION_COOKIE = "fc_session";
+const OWNER_ACTION_COOKIE = "fc_owner_action";
+const OWNER_ACTION_GRANT_TTL_SECONDS = 5 * 60;
+const OWNER_ACTION_SCOPES = [
+  "owner.security.manage",
+  "platform.settings.manage",
+  "accounts.manage",
+  "organizations.manage",
+  "monitoring.manage",
+  "billing.manage",
+  "data_access.manage"
+] as const;
+export type OwnerActionScope = typeof OWNER_ACTION_SCOPES[number];
 const SESSION_TTL_SECONDS = 60 * 60 * 8;
 const PASSWORD_MIN_BYTES = 12;
 const PASSWORD_MAX_BYTES = 128;
 
 type AuthBody = { email: string; password: string };
 type OwnerSetupBody = AuthBody & { displayName: string; setupToken: string };
-type SecurityPinBody = { pin: string; confirmPin?: string };
+type SecurityPinBody = { pin: string; confirmPin?: string; scope?: OwnerActionScope };
 type SessionUser = {
   id: string;
   email: string;
@@ -70,6 +82,61 @@ function clearSessionCookie(reply: FastifyReply): void {
     "Set-Cookie",
     `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict;${secure} Max-Age=0`
   );
+}
+
+function setOwnerActionCookie(reply: FastifyReply, token: string): void {
+  const secure = process.env.NODE_ENV === "production" ? " Secure;" : "";
+  reply.header(
+    "Set-Cookie",
+    `${OWNER_ACTION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict;${secure} Max-Age=${OWNER_ACTION_GRANT_TTL_SECONDS}`
+  );
+}
+
+function clearOwnerActionCookie(reply: FastifyReply): void {
+  const secure = process.env.NODE_ENV === "production" ? " Secure;" : "";
+  reply.header(
+    "Set-Cookie",
+    `${OWNER_ACTION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict;${secure} Max-Age=0`
+  );
+}
+
+export async function consumeOwnerActionGrant(
+  pool: Pool,
+  request: FastifyRequest,
+  reply: FastifyReply,
+  requiredScope: OwnerActionScope
+): Promise<boolean> {
+  const owner = await loadSession(pool, request);
+  const token = cookieValue(request, OWNER_ACTION_COOKIE);
+  if (!owner || owner.role !== "master_owner" || !token || token.length > 200) {
+    clearOwnerActionCookie(reply);
+    return false;
+  }
+
+  const consumed = await pool.query<{ id: string }>(
+    `UPDATE owner_action_grants
+        SET consumed_at = now()
+      WHERE user_id = $1
+        AND token_hash = $2
+        AND scope = $3
+        AND consumed_at IS NULL
+        AND expires_at > now()
+      RETURNING id`,
+    [owner.id, digest(token), requiredScope]
+  );
+  clearOwnerActionCookie(reply);
+  if (!consumed.rowCount) {
+    await pool.query(
+      "INSERT INTO audit_events (actor_user_id, action, target_type, outcome) VALUES ($1, 'owner.action_grant.denied', 'owner_action', 'denied')",
+      [owner.id]
+    );
+    return false;
+  }
+  await pool.query(
+    "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'owner.action_grant.consumed', 'owner_action', $2, 'success')",
+    [owner.id, consumed.rows[0].id]
+  );
+  return true;
 }
 
 function setupTokenMatches(provided: string, expected: string): boolean {
@@ -366,8 +433,11 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
         body: {
           type: "object",
           additionalProperties: false,
-          required: ["pin"],
-          properties: { pin: { type: "string", minLength: 6, maxLength: 12, pattern: "^[0-9]+$" } }
+          required: ["pin", "scope"],
+          properties: {
+            pin: { type: "string", minLength: 6, maxLength: 12, pattern: "^[0-9]+$" },
+            scope: { type: "string", enum: OWNER_ACTION_SCOPES }
+          }
         }
       }
     },
@@ -411,11 +481,22 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
         "UPDATE owner_security_credentials SET failed_attempts = 0, locked_until = NULL, updated_at = now() WHERE user_id = $1",
         [owner.id]
       );
+      const grantToken = randomBytes(32).toString("base64url");
       await pool.query(
-        "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'owner.security_pin.verified', 'user', $1, 'success')",
+        "DELETE FROM owner_action_grants WHERE user_id = $1 AND (expires_at <= now() OR consumed_at IS NOT NULL)",
         [owner.id]
       );
-      return reply.send({ verified: true });
+      await pool.query(
+        `INSERT INTO owner_action_grants (user_id, token_hash, scope, expires_at)
+         VALUES ($1, $2, $3, now() + interval '5 minutes')`,
+        [owner.id, digest(grantToken), request.body.scope]
+      );
+      await pool.query(
+        "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome, metadata) VALUES ($1, 'owner.security_pin.verified', 'user', $1, 'success', jsonb_build_object('scope', $2))",
+        [owner.id, request.body.scope]
+      );
+      setOwnerActionCookie(reply, grantToken);
+      return reply.send({ verified: true, scope: request.body.scope, expiresInSeconds: OWNER_ACTION_GRANT_TTL_SECONDS });
     }
   );
 
