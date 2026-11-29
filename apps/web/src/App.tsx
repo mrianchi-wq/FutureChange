@@ -31,7 +31,7 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
-    apiRequest("/auth/me").then(({ response, data }) => {
+    apiRequest("/auth/me").then(async ({ response, data }) => {
       if (active && response.ok && data?.user?.role === "master_owner") {
         setOwner(data.user as OwnerUser);
         const status = await apiRequest("/auth/owner/security-pin/status");
