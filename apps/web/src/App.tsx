@@ -21,6 +21,9 @@ export default function App() {
   const [owner, setOwner] = useState<OwnerUser | null>(null);
   const [pin, setPin] = useState("");
   const [confirmPin, setConfirmPin] = useState("");
+  const [verifyPin, setVerifyPin] = useState("");
+  const [grantScope, setGrantScope] = useState("platform.settings.manage");
+  const [grantIssued, setGrantIssued] = useState(false);
   const [message, setMessage] = useState("Sign in with your Master Owner account to configure your Security PIN.");
   const [busy, setBusy] = useState(false);
   const [pinCreated, setPinCreated] = useState(false);
@@ -30,7 +33,9 @@ export default function App() {
     apiRequest("/auth/me").then(({ response, data }) => {
       if (active && response.ok && data?.user?.role === "master_owner") {
         setOwner(data.user as OwnerUser);
-        setMessage("Master Owner session recognized. You can configure your Security PIN.");
+        const status = await apiRequest("/auth/owner/security-pin/status");
+        if (active && status.response.ok) setPinCreated(Boolean(status.data?.configured));
+        setMessage("Master Owner session recognized.");
       }
     }).catch(() => undefined);
     return () => { active = false; };
@@ -50,7 +55,9 @@ export default function App() {
         throw new Error("This security setup is available only to the Master Owner.");
       }
       setOwner(session.data.user as OwnerUser);
-      setMessage("Identity verified. Create a 6–12 digit Security PIN below.");
+      const status = await apiRequest("/auth/owner/security-pin/status");
+      setPinCreated(Boolean(status.data?.configured));
+      setMessage(status.data?.configured ? "Security PIN is already configured. Verify it when a sensitive action requires approval." : "Identity verified. Create a 6–12 digit Security PIN below.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Unable to sign in. Please try again.");
     } finally {
@@ -80,12 +87,36 @@ export default function App() {
     }
   }
 
+  async function verifyOwnerPin(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!/^\d{6,12}$/.test(verifyPin)) {
+      setMessage("Enter a PIN containing 6–12 digits.");
+      return;
+    }
+    setBusy(true);
+    setMessage("");
+    setGrantIssued(false);
+    try {
+      const { response, data } = await apiRequest("/auth/owner/security-pin/verify", { pin: verifyPin, scope: grantScope });
+      setVerifyPin("");
+      if (!response.ok) throw new Error(data?.error ?? "PIN verification failed.");
+      setGrantIssued(true);
+      setMessage("PIN verified. A single-use authorization for " + data.scope + " is available for five minutes.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "PIN verification failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function signOut() {
     setBusy(true);
     try { await apiRequest("/auth/logout", {}); } finally {
       setOwner(null);
       setPin("");
       setConfirmPin("");
+      setVerifyPin("");
+      setGrantIssued(false);
       setPinCreated(false);
       setMessage("Signed out.");
       setBusy(false);
@@ -117,7 +148,25 @@ export default function App() {
           <div className="owner-session">
             <p className="session-note">Signed in as {owner.email}</p>
             {pinCreated ? (
-              <p className="success-note">Security PIN setup completed. Your PIN cannot be displayed again.</p>
+              <>
+                <p className="success-note">Security PIN is configured. Your PIN cannot be displayed again.</p>
+                <form className="security-form" onSubmit={verifyOwnerPin}>
+                  <label htmlFor="owner-pin-verify">Verify PIN for a sensitive action</label>
+                  <input id="owner-pin-verify" type="password" inputMode="numeric" pattern="[0-9]{6,12}" minLength={6} maxLength={12} autoComplete="current-password" required value={verifyPin} onChange={e => setVerifyPin(e.target.value)} />
+                  <label htmlFor="owner-grant-scope">Authorization purpose</label>
+                  <select id="owner-grant-scope" value={grantScope} onChange={e => { setGrantScope(e.target.value); setGrantIssued(false); }}>
+                    <option value="owner.security.manage">Owner security management</option>
+                    <option value="platform.settings.manage">Platform settings</option>
+                    <option value="accounts.manage">Account administration</option>
+                    <option value="organizations.manage">Organization administration</option>
+                    <option value="monitoring.manage">Monitoring administration</option>
+                    <option value="billing.manage">Billing administration</option>
+                    <option value="data_access.manage">Data access administration</option>
+                  </select>
+                  <button type="submit" disabled={busy}>{busy ? "Verifying…" : "Verify Security PIN"}</button>
+                </form>
+                {grantIssued && <p className="success-note">A short-lived authorization cookie has been issued. It is single-use and limited to the selected purpose. Protected action endpoints still need to be connected to the backend grant checker.</p>}
+              </>
             ) : (
               <form className="security-form" onSubmit={createPin}>
                 <label htmlFor="owner-pin">Create Security PIN (6–12 digits)</label>
@@ -131,7 +180,7 @@ export default function App() {
           </div>
         )}
         <p className="status-note" role="status">{message}</p>
-        <p className="notice">Never share your password or PIN in chat, email, screenshots or source code. This development setup screen does not yet make PIN verification a required approval for sensitive Owner actions.</p>
+        <p className="notice">Never share your password or PIN in chat, email, screenshots or source code. The authorization grant is not yet wired into production Owner operations; those endpoints must call the backend grant checker before performing sensitive actions.</p>
       </section>
       <footer>FUTURECHANGE <span>·</span> SECURITY FOUNDATION <span>·</span> DEVELOPMENT PREVIEW</footer>
     </main>
