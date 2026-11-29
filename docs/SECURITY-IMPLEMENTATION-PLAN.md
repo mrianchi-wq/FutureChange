@@ -75,7 +75,7 @@ The `stage-2-security-foundation` branch contains an initial API implementation 
 Read-only compatibility review confirmed that `database/001_initial_foundation.sql` defines the `app_users` UUID primary key and the `email` and `display_name` columns used by the owner setup route. The additive security migration references that existing UUID key.
 
 The current implementation still requires remediation and verification:
-- login failures for unknown email addresses do not currently create audit events;
+- login failures for unknown email addresses and blocked accounts now create audit events without recording the submitted email address;
 - account lockout behaviour needs review against the approved anti-denial-of-service requirement;
 - authorization middleware and protected administrative endpoints are not implemented;
 - database row-level security and tenant-isolation policies are not implemented;
