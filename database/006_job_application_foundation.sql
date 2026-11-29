@@ -70,7 +70,7 @@ CREATE INDEX idx_job_applications_permission
 
 CREATE TABLE job_application_events (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  application_id uuid NOT NULL REFERENCES job_application_records(id) ON DELETE CASCADE,
+  application_id uuid NOT NULL,
   applicant_user_id uuid NOT NULL,
   event_type text NOT NULL CHECK (length(event_type) BETWEEN 1 AND 100),
   from_status text,
