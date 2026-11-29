@@ -46,7 +46,9 @@
 - Added authenticated `POST /organizations`, creating the organization, corresponding workspace, and initial active owner membership in one transaction.
 - The authenticated user ID is derived from the verified server-side session; request-supplied user IDs are ignored.
 - Organization creation is rate-limited and audited.
-- No arbitrary membership invitation, role-change, or revocation endpoint is exposed yet.
+- Workspace owners/admins can issue invitations under role restrictions; owners alone can invite workspace admins.
+- Invitees must authenticate with an account email matching the invitation. Existing membership records are not silently reactivated.
+- Owners/admins can revoke pending invitations. Role-change and membership-removal endpoints remain future work.
 
 ### Tenant transaction context
 
@@ -55,7 +57,7 @@
 - The authenticated user ID must come from the verified server-side session, never from request body or headers.
 - Tenant-scoped code must use the provided transaction client for every query; it must not fall back to unscoped `pool.query`.
 
-This helper is a foundation only. No tenant business routes or RLS policies have yet been enabled. The RLS rollout constraints and test matrix are documented in `docs/TENANT-ISOLATION-ROLLOUT.md`.
+This helper is used by workspace listing, organization creation, invitations, invitation acceptance/revocation and individual data-access grant operations. RLS policies have not yet been enabled. The RLS rollout constraints and test matrix are documented in `docs/TENANT-ISOLATION-ROLLOUT.md`.
 
 ## Database migrations
 
@@ -65,6 +67,7 @@ The branch contains additive migrations:
 2. `002_security_foundation.sql` — password hashes, sessions, platform roles, audit events.
 3. `003_owner_security_pin.sql` — Owner PIN hash and failed-attempt lockout state.
 4. `004_owner_action_grants.sql` — hashed, session-bound, scoped, single-use Owner action grants.
+5. `005_workspace_invitations.sql` — expiring, revocable, email-bound invitations with hashed tokens.
 
 A GitHub Actions PostgreSQL service job has been added to apply these migrations to a disposable PostgreSQL 16 database and assert that the expected security tables and single-active-Owner index exist. This CI database is ephemeral and is not a user or production database.
 
@@ -76,7 +79,7 @@ The GitHub Actions workflow `.github/workflows/security-foundation.yml` runs:
 - API and web production builds;
 - disposable PostgreSQL migration and schema assertions.
 
-At the latest verified run (GitHub Actions run 38), all fourteen API tests passed, workspace typechecking passed, and both API and web builds passed. The PostgreSQL 16 CI job also successfully applied migrations 001–004 to an ephemeral database and passed the security-schema assertions. These results verify the current branch in CI only; they do not represent a persistent or production database.
+At the latest verified run (GitHub Actions run 46264463026), all twenty-one API tests passed, workspace typechecking passed, and both API and web builds passed. The PostgreSQL 16 CI job successfully applied migrations 001–005 to an ephemeral database and passed the security-schema assertions. These results verify the current branch in CI only; they do not represent a persistent or production database.
 
 ## Workspace invitations and individual data permissions
 
@@ -86,12 +89,13 @@ At the latest verified run (GitHub Actions run 38), all fourteen API tests passe
 - Owners and admins can revoke pending invitations. Invitation creation, acceptance, denial and revocation are audited.
 - The raw 256-bit invitation token is returned once to the authorized inviter for secure sharing. No email delivery provider is configured; do not share tokens in public channels.
 - Individuals can explicitly grant an organization access to a specified resource for a stated purpose, optionally with an expiry. Individuals can list and revoke only their own grants.
+- The authenticated user's ID is always used as the grant owner; caller-supplied identity fields do not change ownership.
 - These grant routes record consent but do not yet expose private documents to organizations. Resource-serving routes must separately enforce active, matching, purpose-bound grants.
 
 ## Remaining security work
 
 1. Connect every sensitive Owner mutation to the scope-specific grant-consumption helper and add route-level denial tests.
-2. Implement controlled membership role changes/removal and email delivery for invitations; current invite roles and revocation are in place.
+2. Implement controlled membership role changes/removal and secure email delivery for invitations; current invite creation, acceptance and revocation are in place.
 3. Add PostgreSQL integration tests for PIN lockout concurrency, grant expiry/revocation, session revocation and audit records.
 4. Design and implement RLS only after a restricted application DB role is designed. The application role must not own protected tables and must not have `BYPASSRLS`. Do not add permissive placeholder policies.
 5. Connect explicit access grants to private-resource serving routes before enabling policies that depend on them.
