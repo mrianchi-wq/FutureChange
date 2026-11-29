@@ -509,3 +509,68 @@ test("login enforces an active account lockout and records the denial", async ()
     await app.close();
   }
 });
+
+test("sensitive Owner credential mutations reject requests without a fresh Security PIN grant", async () => {
+  const statements: string[] = [];
+  const owner = {
+    id: "00000000-0000-4000-8000-000000000001",
+    email: "owner@example.com",
+    display_name: "Owner",
+    role: "master_owner"
+  };
+  const poolStub = {
+    query: async (sql: string) => {
+      statements.push(sql);
+      if (sql.includes("FROM auth_sessions s")) return { rows: [owner], rowCount: 1 };
+      return { rows: [], rowCount: 1 };
+    }
+  } as unknown as Pool;
+  const app = Fastify({ logger: false });
+  await app.register(rateLimit, { global: false, hook: "preHandler" });
+  await registerAuthRoutes(app, poolStub);
+
+  const cases = [
+    {
+      url: "/auth/owner/security-pin/change",
+      payload: { pin: "123456", confirmPin: "123456", password: "owner-password-long-enough" }
+    },
+    {
+      url: "/auth/owner/password/change",
+      payload: {
+        currentPassword: "owner-password-long-enough",
+        newPassword: "new-owner-password-long-enough",
+        confirmPassword: "new-owner-password-long-enough"
+      }
+    },
+    {
+      url: "/auth/owner/recovery-codes/regenerate",
+      payload: { currentPassword: "owner-password-long-enough" }
+    }
+  ];
+
+  try {
+    for (const item of cases) {
+      const response = await app.inject({
+        method: "POST",
+        url: item.url,
+        headers: { cookie: "fc_session=active-owner-session" },
+        payload: item.payload
+      });
+      assert.equal(response.statusCode, 403, item.url + " must require a PIN grant");
+      assert.match(response.json().error, /Security PIN/, item.url + " should explain the step-up requirement");
+    }
+
+    assert.equal(
+      statements.some(sql =>
+        sql.includes("UPDATE user_credentials") ||
+        sql.includes("UPDATE owner_security_credentials") ||
+        sql.includes("INSERT INTO owner_password_recovery_codes")
+      ),
+      false,
+      "credential and recovery-code mutations must not run when PIN authorization is missing"
+    );
+  } finally {
+    await app.close();
+  }
+});
+
