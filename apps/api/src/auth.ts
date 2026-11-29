@@ -27,7 +27,7 @@ function validEmail(value: string): boolean {
 }
 
 function validSecurityPin(value: string): boolean {
-  return /^\\d{6,12}$/.test(value);
+  return /^\d{6,12}$/.test(value);
 }
 
 function validPassword(value: string): boolean {
