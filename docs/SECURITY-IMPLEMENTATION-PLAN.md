@@ -83,7 +83,8 @@ The current implementation still requires remediation and verification:
 - database row-level security and tenant-isolation policies are not implemented;
 - password recovery, ordinary user registration and the web setup/login interface are not implemented;
 - session rotation after privilege changes and a complete CSRF strategy remain outstanding;
-- no automated test suite or CI verification has yet been established for this security foundation;
+- an API authentication regression test file and an npm test script now cover unknown-account generic failures/audit privacy and the absence of permanent account lockout; these tests have been added but have not yet been executed;
+- no CI workflow has yet been established for this security foundation;
 - dummy Argon2 verification reduces, but does not prove elimination of, account-enumeration timing differences; this requires measurement in the deployed runtime;
 - login rate limiting is currently process-local and is not sufficient by itself for a horizontally scaled production deployment.
 
