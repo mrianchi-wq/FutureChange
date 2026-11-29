@@ -75,13 +75,17 @@ The `stage-2-security-foundation` branch contains an initial API implementation 
 Read-only compatibility review confirmed that `database/001_initial_foundation.sql` defines the `app_users` UUID primary key and the `email` and `display_name` columns used by the owner setup route. The additive security migration references that existing UUID key.
 
 The current implementation still requires remediation and verification:
-- login failures for unknown email addresses and blocked accounts now create audit events without recording the submitted email address;
-- account lockout behaviour needs review against the approved anti-denial-of-service requirement;
+- login failures for unknown email addresses create audit events without recording the submitted email address;
+- unknown-account login attempts perform a dummy Argon2id verification to reduce response-time differences that could reveal whether an account exists;
+- permanent account lockout has been removed to prevent attackers from denying a legitimate user access by repeatedly submitting wrong passwords; failed-attempt counters are retained in a rolling 15-minute window and the login route remains rate-limited per client IP;
+- the current Fastify rate-limit store is process-local; production multi-instance deployments must use a shared store (for example, Redis) and validate trusted-proxy/IP configuration before exposure;
 - authorization middleware and protected administrative endpoints are not implemented;
 - database row-level security and tenant-isolation policies are not implemented;
 - password recovery, ordinary user registration and the web setup/login interface are not implemented;
 - session rotation after privilege changes and a complete CSRF strategy remain outstanding;
-- no automated test suite or CI verification has yet been established for this security foundation.
+- no automated test suite or CI verification has yet been established for this security foundation;
+- dummy Argon2 verification reduces, but does not prove elimination of, account-enumeration timing differences; this requires measurement in the deployed runtime;
+- login rate limiting is currently process-local and is not sufficient by itself for a horizontally scaled production deployment.
 
 The code has **not** been typechecked, integration-tested or security-reviewed in a running environment. It is not production-ready. No database migration has been applied to a live or disposable database.
 
