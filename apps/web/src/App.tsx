@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
+import ApplicantAutomation from "./ApplicantAutomation";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
 
@@ -6,10 +7,10 @@ type OwnerUser = { id: string; email: string; displayName: string; role: string 
 
 async function apiRequest(path: string, body?: Record<string, string>) {
   const response = await fetch(`${API_BASE}${path}`, {
-    method: body ? "POST" : "GET",
+    method: body !== undefined ? "POST" : "GET",
     credentials: "include",
-    headers: body ? { "Content-Type": "application/json" } : undefined,
-    body: body ? JSON.stringify(body) : undefined
+    headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
+    body: body !== undefined ? JSON.stringify(body) : undefined
   });
   const data = response.status === 204 ? null : await response.json().catch(() => null);
   return { response, data };
@@ -32,11 +33,15 @@ export default function App() {
   useEffect(() => {
     let active = true;
     apiRequest("/auth/me").then(async ({ response, data }) => {
-      if (active && response.ok && data?.user?.role === "master_owner") {
+      if (active && response.ok && data?.user) {
         setOwner(data.user as OwnerUser);
-        const status = await apiRequest("/auth/owner/security-pin/status");
-        if (active && status.response.ok) setPinCreated(Boolean(status.data?.configured));
-        setMessage("Master Owner session recognized.");
+        if (data.user.role === "master_owner") {
+          const status = await apiRequest("/auth/owner/security-pin/status");
+          if (active && status.response.ok) setPinCreated(Boolean(status.data?.configured));
+          setMessage("Master Owner session recognized.");
+        } else {
+          setMessage("Applicant session recognized.");
+        }
       }
     }).catch(() => undefined);
     return () => { active = false; };
@@ -51,14 +56,15 @@ export default function App() {
       setPassword("");
       if (!response.ok) throw new Error(data?.error ?? "Sign-in failed.");
       const session = await apiRequest("/auth/me");
-      if (!session.response.ok || session.data?.user?.role !== "master_owner") {
-        await apiRequest("/auth/logout", {});
-        throw new Error("This security setup is available only to the Master Owner.");
-      }
+      if (!session.response.ok || !session.data?.user) throw new Error("Your session could not be verified.");
       setOwner(session.data.user as OwnerUser);
-      const status = await apiRequest("/auth/owner/security-pin/status");
-      setPinCreated(Boolean(status.data?.configured));
-      setMessage(status.data?.configured ? "Security PIN is already configured. Verify it when a sensitive action requires approval." : "Identity verified. Create a 6–12 digit Security PIN below.");
+      if (session.data.user.role === "master_owner") {
+        const status = await apiRequest("/auth/owner/security-pin/status");
+        setPinCreated(Boolean(status.data?.configured));
+        setMessage(status.data?.configured ? "Security PIN is already configured. Verify it when a sensitive action requires approval." : "Identity verified. Create a 6–12 digit Security PIN below.");
+      } else {
+        setMessage("Signed in. Configure your applicant job-application preferences below.");
+      }
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Unable to sign in. Please try again.");
     } finally {
@@ -147,7 +153,7 @@ export default function App() {
             <button type="submit" disabled={busy}>{busy ? "Checking…" : "Sign in securely"}</button>
           </form>
         ) : (
-          <div className="owner-session">
+          {owner.role === "master_owner" ? <div className="owner-session">
             <p className="session-note">Signed in as {owner.email}</p>
             {pinCreated ? (
               <>
@@ -181,7 +187,11 @@ export default function App() {
               </form>
             )}
             <button type="button" className="secondary" onClick={signOut} disabled={busy}>Sign out</button>
-          </div>
+          </div> : <div className="applicant-session">
+            <p className="session-note">Signed in as {owner.email}</p>
+            <ApplicantAutomation />
+            <button type="button" className="secondary" onClick={signOut} disabled={busy}>Sign out</button>
+          </div>}
         )}
         <p className="status-note" role="status">{message}</p>
         <p className="notice">Never share your password or PIN in chat, email, screenshots or source code. The authorization grant is not yet wired into production Owner operations; those endpoints must call the backend grant checker before performing sensitive actions.</p>
