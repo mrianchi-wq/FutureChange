@@ -1,6 +1,6 @@
 # FutureChange AI Job Application Agent
 
-**Status:** Approved product direction; applicant-owned database foundation and authenticated permission-management API are implemented on `stage-2-security-foundation`. Applicant UI, matching, submission workers/integrations, application tracking routes, and notifications remain future work.  
+**Status:** Approved product direction; applicant-owned database foundation, authenticated permission-management API, and first applicant/owner settings UI are committed on `stage-2-security-foundation`. Matching, submission workers/integrations, application tracking routes, and notifications remain future work.  
 **Approval:** The product owner selected advance permission (Option B): the AI may submit matching applications automatically within permission granted in advance by the individual applicant. Per-application approval is not the default.
 
 ## 1. Product objective
@@ -89,7 +89,7 @@ Minimize retained data, apply tenant isolation, and protect private CVs and docu
 ## 8. Implementation sequence
 
 1. [Complete: schema/API foundation] Add versioned permission, application, and event tables plus authenticated permission grant/list/pause/revoke endpoints.
-2. Build applicant settings and the advance-permission consent/revocation UI.
+2. [Foundation committed] Build applicant settings and the advance-permission consent/revocation UI; connect it to authenticated list/grant/pause/revoke API routes.
 3. Build job matching and eligibility/limit checks.
 4. Build application preparation and truthful-answer validation.
 5. Add one supported, permitted submission integration at a time after its terms and technical requirements are reviewed.
