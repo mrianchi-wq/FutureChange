@@ -23,7 +23,7 @@ const PASSWORD_MAX_BYTES = 128;
 type AuthBody = { email: string; password: string };
 type OwnerSetupBody = AuthBody & { displayName: string; setupToken: string };
 type SecurityPinBody = { pin: string; confirmPin?: string; scope?: OwnerActionScope; password?: string };
-type SessionUser = {
+export type SessionUser = {
   id: string;
   email: string;
   display_name: string | null;
@@ -171,7 +171,7 @@ async function createSession(pool: Pool, userId: string): Promise<string> {
   return token;
 }
 
-async function loadSession(pool: Pool, request: FastifyRequest): Promise<SessionUser | null> {
+export async function loadSession(pool: Pool, request: FastifyRequest): Promise<SessionUser | null> {
   const token = cookieValue(request, SESSION_COOKIE);
   if (!token || token.length > 200) return null;
 
