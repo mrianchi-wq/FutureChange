@@ -267,4 +267,103 @@ export async function registerTenantRoutes(app: FastifyInstance, pool: Pool): Pr
       return reply.code(200).send({ revoked: true });
     }
   );
+  app.post<{
+    Body: { organizationId: string; resourceType: string; resourceId: string; purpose: string; expiresAt?: string };
+  }>(
+    "/data-access-grants",
+    {
+      config: { rateLimit: { max: 10, timeWindow: "1 hour" } },
+      schema: {
+        body: {
+          type: "object", additionalProperties: false,
+          required: ["organizationId", "resourceType", "resourceId", "purpose"],
+          properties: {
+            organizationId: { type: "string", format: "uuid" },
+            resourceType: { type: "string", minLength: 1, maxLength: 80 },
+            resourceId: { type: "string", format: "uuid" },
+            purpose: { type: "string", minLength: 5, maxLength: 500 },
+            expiresAt: { type: "string", format: "date-time" }
+          }
+        }
+      }
+    },
+    async (request, reply) => {
+      const user = await loadSession(pool, request);
+      if (!user) return reply.code(401).send({ error: "Authentication required." });
+      if (request.body.expiresAt && Date.parse(request.body.expiresAt) <= Date.now()) {
+        return reply.code(400).send({ error: "Grant expiry must be in the future." });
+      }
+      const grant = await withUserTransaction(pool, user.id, async client => {
+        const organization = await client.query(
+          "SELECT id FROM organizations WHERE id = $1",
+          [request.body.organizationId]
+        );
+        if (!organization.rowCount) return null;
+        const created = await client.query<{ id: string; granted_at: string; expires_at: string | null }>(
+          `INSERT INTO data_access_grants
+            (individual_user_id, organization_id, resource_type, resource_id, purpose, expires_at)
+           VALUES ($1, $2, $3, $4, $5, $6)
+           RETURNING id, granted_at, expires_at`,
+          [user.id, request.body.organizationId, request.body.resourceType.trim(), request.body.resourceId, request.body.purpose.trim(), request.body.expiresAt ?? null]
+        );
+        await client.query(
+          "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome, metadata) VALUES ($1, 'data_access.granted', 'data_access_grant', $2, 'success', $3::jsonb)",
+          [user.id, created.rows[0].id, JSON.stringify({ organizationId: request.body.organizationId, resourceType: request.body.resourceType.trim(), purpose: request.body.purpose.trim() })]
+        );
+        return created.rows[0];
+      });
+      if (!grant) return reply.code(404).send({ error: "Organization not found." });
+      return reply.code(201).send({ grant });
+    }
+  );
+
+  app.get("/data-access-grants", async (request, reply) => {
+    const user = await loadSession(pool, request);
+    if (!user) return reply.code(401).send({ error: "Authentication required." });
+    const grants = await withUserTransaction(pool, user.id, async client => {
+      const result = await client.query(
+        `SELECT g.id, g.organization_id, o.name AS organization_name,
+                g.resource_type, g.resource_id, g.purpose, g.granted_at,
+                g.expires_at, g.revoked_at
+           FROM data_access_grants g
+           JOIN organizations o ON o.id = g.organization_id
+          WHERE g.individual_user_id = $1
+          ORDER BY g.granted_at DESC`,
+        [user.id]
+      );
+      return result.rows;
+    });
+    return reply.send({ grants });
+  });
+
+  app.delete<{ Params: { grantId: string } }>(
+    "/data-access-grants/:grantId",
+    {
+      config: { rateLimit: { max: 10, timeWindow: "1 hour" } },
+      schema: {
+        params: { type: "object", additionalProperties: false, required: ["grantId"], properties: { grantId: { type: "string", format: "uuid" } } }
+      }
+    },
+    async (request, reply) => {
+      const user = await loadSession(pool, request);
+      if (!user) return reply.code(401).send({ error: "Authentication required." });
+      const revoked = await withUserTransaction(pool, user.id, async client => {
+        const update = await client.query<{ id: string; organization_id: string }>(
+          `UPDATE data_access_grants SET revoked_at = now()
+            WHERE id = $1 AND individual_user_id = $2 AND revoked_at IS NULL
+            RETURNING id, organization_id`,
+          [request.params.grantId, user.id]
+        );
+        if (!update.rowCount) return false;
+        await client.query(
+          "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'data_access.revoked', 'data_access_grant', $2, 'success')",
+          [user.id, update.rows[0].id]
+        );
+        return true;
+      });
+      if (!revoked) return reply.code(404).send({ error: "Access grant not found." });
+      return reply.code(200).send({ revoked: true });
+    }
+  );
+
 }
