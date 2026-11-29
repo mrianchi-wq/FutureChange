@@ -7,6 +7,7 @@ BEGIN
      OR to_regclass('public.audit_events') IS NULL
      OR to_regclass('public.owner_security_credentials') IS NULL
      OR to_regclass('public.owner_action_grants') IS NULL
+     OR to_regclass('public.owner_password_recovery_codes') IS NULL
      OR to_regclass('public.workspace_invitations') IS NULL
      OR to_regclass('public.applicant_automation_permissions') IS NULL
      OR to_regclass('public.job_application_records') IS NULL
