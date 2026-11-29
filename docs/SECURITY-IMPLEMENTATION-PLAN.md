@@ -78,13 +78,23 @@ The GitHub Actions workflow `.github/workflows/security-foundation.yml` runs:
 
 At the latest verified run (GitHub Actions run 38), all fourteen API tests passed, workspace typechecking passed, and both API and web builds passed. The PostgreSQL 16 CI job also successfully applied migrations 001–004 to an ephemeral database and passed the security-schema assertions. These results verify the current branch in CI only; they do not represent a persistent or production database.
 
+## Workspace invitations and individual data permissions
+
+- Added a dedicated workspace-invitations table with email binding, a seven-day expiry, revocation and acceptance timestamps, a unique pending-invitation constraint, and SHA-256 token digests only.
+- Workspace owners can invite admins, members and viewers. Workspace admins can invite members and viewers, but cannot grant admin access.
+- Invitation acceptance requires an authenticated account whose verified email matches the invited email. Existing membership records are not silently reactivated.
+- Owners and admins can revoke pending invitations. Invitation creation, acceptance, denial and revocation are audited.
+- The raw 256-bit invitation token is returned once to the authorized inviter for secure sharing. No email delivery provider is configured; do not share tokens in public channels.
+- Individuals can explicitly grant an organization access to a specified resource for a stated purpose, optionally with an expiry. Individuals can list and revoke only their own grants.
+- These grant routes record consent but do not yet expose private documents to organizations. Resource-serving routes must separately enforce active, matching, purpose-bound grants.
+
 ## Remaining security work
 
 1. Connect every sensitive Owner mutation to the scope-specific grant-consumption helper and add route-level denial tests.
-2. Implement secure workspace invitation, membership acceptance, role-change and revocation workflows with anti-enumeration and audit coverage.
+2. Implement controlled membership role changes/removal and email delivery for invitations; current invite roles and revocation are in place.
 3. Add PostgreSQL integration tests for PIN lockout concurrency, grant expiry/revocation, session revocation and audit records.
 4. Design and implement RLS only after a restricted application DB role is designed. The application role must not own protected tables and must not have `BYPASSRLS`. Do not add permissive placeholder policies.
-5. Build explicit access-grant workflows before enabling policies that depend on them.
+5. Connect explicit access grants to private-resource serving routes before enabling policies that depend on them.
 6. Add password reset/recovery with short-lived single-use hashed tokens and session revocation.
 7. Add session rotation after authentication/privilege changes and a complete CSRF/origin strategy.
 8. Replace process-local rate limiting with a shared production store only after infrastructure approval.
