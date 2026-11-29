@@ -147,3 +147,29 @@ Required negative tests:
 - No merge to `main` or production release has occurred.
 
 **Release gate:** Keep all work on `stage-2-security-foundation`. Do not merge to `main`, provision infrastructure, apply migrations to a persistent database, or deploy until the user explicitly approves the relevant gate.
+
+
+## Security progress update — 2026-11-29
+
+The following additional controls have now been added on `stage-2-security-foundation`:
+
+- Login failure counters now enforce a rolling threshold: ten failures within the 15-minute window trigger a 15-minute account lock. Locked-account attempts still perform Argon2id verification and return the same generic login failure response. The lockout behavior has an automated API test.
+- Master Owner password change is available in the private Owner interface. It requires the current password, enforces a different replacement password, stores an Argon2id hash, revokes all previous login sessions and Owner grants, and issues a fresh session to the current device.
+- Master Owner offline recovery codes are supported. The Owner can generate ten random one-time codes after password reauthentication. Only SHA-256 digests are stored. Regeneration invalidates unused prior codes.
+- Master Owner password recovery accepts the Owner email and one unused recovery code, sets a new Argon2id password hash, invalidates all recovery codes, revokes every prior session and Owner grant, and issues a fresh session. Recovery responses do not reveal whether an email/code pair belongs to an Owner account.
+- Migration 008 adds the recovery-code table and CI applies it to disposable PostgreSQL.
+- Dependabot weekly update monitoring and a scheduled CodeQL workflow have been added for npm dependencies, GitHub Actions dependencies, and JavaScript/TypeScript static security analysis.
+
+Recovery codes are an offline recovery factor, not an email reset service. The Owner must generate and securely store them before losing account access. They are displayed only once and cannot be retrieved by the platform.
+
+The password-change and recovery API/UI code is subject to CI verification; do not represent the entire security program as production-ready. The following remain release blockers:
+
+1. Add dedicated route-level tests for password change, recovery-code generation and recovery consumption, including concurrent/replay attempts.
+2. Add PostgreSQL integration tests for session revocation, audit history, PIN lockout concurrency and grant expiry.
+3. Implement a restricted runtime database role and complete the documented RLS rollout with negative cross-tenant tests. RLS is still not enabled.
+4. Finish membership role change/removal workflows and ensure data-access grants are enforced by actual private-resource routes.
+5. Connect each future sensitive Owner business operation to its exact grant scope. No platform settings, account, organization, billing or data-access administration mutation should be exposed without this enforcement.
+6. Add production-grade shared rate limiting, CSRF/origin validation, secret-manager configuration, backup/restore and incident-response controls after infrastructure design and approval.
+7. Complete independent security review and production readiness testing.
+
+Latest workflow evidence should be checked against the current branch head before any release claim. All migrations remain CI-only; no persistent database or cloud resource has been changed.
