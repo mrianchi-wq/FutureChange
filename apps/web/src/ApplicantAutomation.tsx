@@ -41,6 +41,7 @@ type Permission = {
     locations?: string[];
     workModes?: string[];
     employmentTypes?: string[];
+    excludedEmployers?: string[];
     approvedSources?: string[];
     approvedProfileVersion?: string;
     minimumSalary?: number;
@@ -230,7 +231,7 @@ export default function ApplicantAutomation() {
           <article className="application-card" key={application.id}>
             <div className="permission-card-top">
               <strong>{application.job_title}</strong>
-              <span className={`permission-status status-${application.status}`}>{application.status.replaceAll("_", " ")}</span>
+              <span className={`permission-status status-${application.status}`}>{application.status.replace(/_/g, " ")}</span>
             </div>
             <p>{application.employer_name || "Employer not listed"} · {application.job_location || "Location not listed"}</p>
             <small>Updated {new Date(application.updated_at).toLocaleString()} · {application.submission_mode === "advance_permission" ? "AI advance permission" : "Manual"}</small>
