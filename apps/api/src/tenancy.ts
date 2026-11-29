@@ -1,5 +1,6 @@
+import { createHash, randomBytes } from "node:crypto";
 import type { FastifyInstance } from "fastify";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { loadSession } from "./auth.js";
 import { withUserTransaction } from "./tenant-context.js";
 
@@ -7,6 +8,38 @@ type CreateOrganizationBody = {
   name: string;
   organizationType: "agency" | "business" | "enterprise";
 };
+type InviteBody = { email: string; role: "admin" | "member" | "viewer" };
+type AcceptInviteBody = { token: string };
+
+function normalizeEmail(value: string): string {
+  return value.trim().toLowerCase();
+}
+function tokenDigest(value: string): string {
+  return createHash("sha256").update(value, "utf8").digest("hex");
+}
+function validEmail(value: string): boolean {
+  return value.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
+async function requireWorkspaceManager(
+  client: PoolClient,
+  workspaceId: string,
+  userId: string
+): Promise<"owner" | "admin" | null> {
+  const result = await client.query<{ role: "owner" | "admin" }>(
+    `SELECT m.role
+       FROM workspace_memberships m
+       JOIN workspaces w ON w.id = m.workspace_id
+      WHERE m.workspace_id = $1
+        AND m.user_id = $2
+        AND m.status = 'active'
+        AND m.role IN ('owner','admin')
+        AND w.workspace_type <> 'personal'
+      LIMIT 1`,
+    [workspaceId, userId]
+  );
+  return result.rows[0]?.role ?? null;
+}
 
 export async function registerTenantRoutes(app: FastifyInstance, pool: Pool): Promise<void> {
   app.get("/workspaces", async (request, reply) => {
@@ -30,7 +63,6 @@ export async function registerTenantRoutes(app: FastifyInstance, pool: Pool): Pr
       );
       return result.rows;
     });
-
     return reply.send({ workspaces });
   });
 
@@ -53,11 +85,8 @@ export async function registerTenantRoutes(app: FastifyInstance, pool: Pool): Pr
     async (request, reply) => {
       const user = await loadSession(pool, request);
       if (!user) return reply.code(401).send({ error: "Authentication required." });
-
       const name = request.body.name.trim();
-      if (name.length < 2) {
-        return reply.code(400).send({ error: "Organization name must contain at least two characters." });
-      }
+      if (name.length < 2) return reply.code(400).send({ error: "Organization name must contain at least two characters." });
 
       const organization = await withUserTransaction(pool, user.id, async client => {
         const created = await client.query<{ id: string }>(
@@ -77,16 +106,165 @@ export async function registerTenantRoutes(app: FastifyInstance, pool: Pool): Pr
           "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'organization.created', 'organization', $2, 'success')",
           [user.id, organizationId]
         );
-        return {
-          id: organizationId,
-          workspaceId: workspace.rows[0].id,
-          name,
-          organizationType: request.body.organizationType,
-          membershipRole: "owner"
-        };
+        return { id: organizationId, workspaceId: workspace.rows[0].id, name, organizationType: request.body.organizationType, membershipRole: "owner" };
       });
-
       return reply.code(201).send({ organization });
+    }
+  );
+
+  app.post<{ Params: { workspaceId: string }; Body: InviteBody }>(
+    "/workspaces/:workspaceId/invitations",
+    {
+      config: { rateLimit: { max: 10, timeWindow: "1 hour" } },
+      schema: {
+        params: { type: "object", additionalProperties: false, required: ["workspaceId"], properties: { workspaceId: { type: "string", format: "uuid" } } },
+        body: {
+          type: "object", additionalProperties: false, required: ["email", "role"],
+          properties: {
+            email: { type: "string", minLength: 3, maxLength: 254 },
+            role: { type: "string", enum: ["admin", "member", "viewer"] }
+          }
+        }
+      }
+    },
+    async (request, reply) => {
+      const user = await loadSession(pool, request);
+      if (!user) return reply.code(401).send({ error: "Authentication required." });
+      const email = normalizeEmail(request.body.email);
+      if (!validEmail(email)) return reply.code(400).send({ error: "A valid invitation email is required." });
+
+      const rawToken = randomBytes(32).toString("hex");
+      try {
+        const invitation = await withUserTransaction(pool, user.id, async client => {
+          const authority = await requireWorkspaceManager(client, request.params.workspaceId, user.id);
+          if (!authority || (request.body.role === "admin" && authority !== "owner")) {
+            await client.query(
+              "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'workspace.invitation.denied', 'workspace', $2, 'denied')",
+              [user.id, request.params.workspaceId]
+            );
+            return null;
+          }
+          const existingMember = await client.query(
+            `SELECT 1 FROM workspace_memberships m
+              WHERE m.workspace_id = $1 AND m.status = 'active'
+                AND EXISTS (SELECT 1 FROM app_users u WHERE u.id = m.user_id AND lower(u.email) = $2)
+              LIMIT 1`,
+            [request.params.workspaceId, email]
+          );
+          if (existingMember.rowCount) return { conflict: true as const };
+          const inserted = await client.query<{ id: string; expires_at: string }>(
+            `INSERT INTO workspace_invitations
+              (workspace_id, invited_email, invited_role, invited_by_user_id, token_hash, expires_at)
+             VALUES ($1, $2, $3, $4, $5, now() + interval '7 days')
+             RETURNING id, expires_at`,
+            [request.params.workspaceId, email, request.body.role, user.id, tokenDigest(rawToken)]
+          );
+          await client.query(
+            "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome, metadata) VALUES ($1, 'workspace.invitation.created', 'workspace_invitation', $2, 'success', $3::jsonb)",
+            [user.id, inserted.rows[0].id, JSON.stringify({ role: request.body.role })]
+          );
+          return { id: inserted.rows[0].id, expiresAt: inserted.rows[0].expires_at };
+        });
+        if (!invitation) return reply.code(403).send({ error: "You do not have permission to invite members with that role." });
+        if ("conflict" in invitation) return reply.code(409).send({ error: "That email already has active workspace membership." });
+        return reply.code(201).send({
+          invitation: { id: invitation.id, email, role: request.body.role, expiresAt: invitation.expiresAt, token: rawToken },
+          delivery: "Share this one-time invitation token securely with the invited person. Email delivery is not configured."
+        });
+      } catch (error) {
+        if ((error as { code?: string }).code === "23505") {
+          return reply.code(409).send({ error: "A pending invitation already exists for that email." });
+        }
+        throw error;
+      }
+    }
+  );
+
+  app.post<{ Body: AcceptInviteBody }>(
+    "/workspace-invitations/accept",
+    {
+      config: { rateLimit: { max: 8, timeWindow: "15 minutes" } },
+      schema: {
+        body: {
+          type: "object", additionalProperties: false, required: ["token"],
+          properties: { token: { type: "string", pattern: "^[a-f0-9]{64}$" } }
+        }
+      }
+    },
+    async (request, reply) => {
+      const user = await loadSession(pool, request);
+      if (!user) return reply.code(401).send({ error: "Authentication required." });
+      const result = await withUserTransaction(pool, user.id, async client => {
+        const invitation = await client.query<{
+          id: string; workspace_id: string; invited_email: string; invited_role: "admin" | "member" | "viewer";
+        }>(
+          `SELECT id, workspace_id, invited_email, invited_role
+             FROM workspace_invitations
+            WHERE token_hash = $1 AND accepted_at IS NULL AND revoked_at IS NULL
+              AND expires_at > now()
+            FOR UPDATE`,
+          [tokenDigest(request.body.token)]
+        );
+        const row = invitation.rows[0];
+        if (!row || normalizeEmail(user.email) !== normalizeEmail(row.invited_email)) return null;
+
+        const existing = await client.query(
+          "SELECT status FROM workspace_memberships WHERE workspace_id = $1 AND user_id = $2 FOR UPDATE",
+          [row.workspace_id, user.id]
+        );
+        if (existing.rowCount) return { conflict: true as const };
+
+        await client.query(
+          "INSERT INTO workspace_memberships (workspace_id, user_id, role, status) VALUES ($1, $2, $3, 'active')",
+          [row.workspace_id, user.id, row.invited_role]
+        );
+        await client.query("UPDATE workspace_invitations SET accepted_at = now() WHERE id = $1", [row.id]);
+        await client.query(
+          "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'workspace.invitation.accepted', 'workspace_invitation', $2, 'success')",
+          [user.id, row.id]
+        );
+        return { workspaceId: row.workspace_id, role: row.invited_role };
+      });
+      if (!result) return reply.code(404).send({ error: "Invitation is invalid, expired, revoked, or not addressed to this account." });
+      if ("conflict" in result) return reply.code(409).send({ error: "This account already has a membership record for the workspace." });
+      return reply.code(200).send({ membership: result });
+    }
+  );
+
+  app.delete<{ Params: { workspaceId: string; invitationId: string } }>(
+    "/workspaces/:workspaceId/invitations/:invitationId",
+    {
+      config: { rateLimit: { max: 10, timeWindow: "1 hour" } },
+      schema: {
+        params: {
+          type: "object", additionalProperties: false, required: ["workspaceId", "invitationId"],
+          properties: { workspaceId: { type: "string", format: "uuid" }, invitationId: { type: "string", format: "uuid" } }
+        }
+      }
+    },
+    async (request, reply) => {
+      const user = await loadSession(pool, request);
+      if (!user) return reply.code(401).send({ error: "Authentication required." });
+      const revoked = await withUserTransaction(pool, user.id, async client => {
+        const authority = await requireWorkspaceManager(client, request.params.workspaceId, user.id);
+        if (!authority) return false;
+        const update = await client.query(
+          `UPDATE workspace_invitations SET revoked_at = now()
+            WHERE id = $1 AND workspace_id = $2
+              AND accepted_at IS NULL AND revoked_at IS NULL
+            RETURNING id`,
+          [request.params.invitationId, request.params.workspaceId]
+        );
+        if (update.rowCount) {
+          await client.query(
+            "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'workspace.invitation.revoked', 'workspace_invitation', $2, 'success')",
+            [user.id, request.params.invitationId]
+          );
+        }
+        return Boolean(update.rowCount);
+      });
+      if (!revoked) return reply.code(404).send({ error: "Invitation not found or you do not have permission to revoke it." });
+      return reply.code(200).send({ revoked: true });
     }
   );
 }
