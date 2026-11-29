@@ -356,3 +356,57 @@ test("ordinary users cannot consume Master Owner action grants", async () => {
   assert.equal(await consumeOwnerActionGrant(poolStub, request, reply, "platform.settings.manage"), false);
   assert.equal(connected, false);
 });
+
+
+test("Master Owner PIN change requires password reauthentication and stores a new Argon2id hash", async () => {
+  const ownerPassword = "owner-password-for-pin-rotation-test";
+  const newPin = "753159";
+  const passwordHash = await argon2.hash(ownerPassword, hashOptions);
+  const writes: Array<{ sql: string; params?: unknown[] }> = [];
+  const poolQuery = async (sql: string, params?: unknown[]) => {
+    if (sql.includes("FROM auth_sessions s")) {
+      return { rows: [{
+        id: "00000000-0000-4000-8000-000000000001",
+        email: "owner@example.com", display_name: "Owner", role: "master_owner"
+      }], rowCount: 1 };
+    }
+    if (sql.includes("SELECT password_hash FROM user_credentials")) {
+      return { rows: [{ password_hash: passwordHash }], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 1 };
+  };
+  const clientQuery = async (sql: string, params?: unknown[]) => {
+    writes.push({ sql, params });
+    if (sql.includes("UPDATE owner_security_credentials")) {
+      return { rows: [{ user_id: "00000000-0000-4000-8000-000000000001" }], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 1 };
+  };
+  const poolStub = {
+    query: poolQuery,
+    connect: async () => ({ query: clientQuery, release: () => undefined })
+  } as unknown as Pool;
+  const app = Fastify({ logger: false });
+  await app.register(rateLimit, { global: false, hook: "preHandler" });
+  await registerAuthRoutes(app, poolStub);
+
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/auth/owner/security-pin/change",
+      headers: { cookie: "fc_session=active-owner-session; fc_owner_action=stale-grant" },
+      payload: { pin: newPin, confirmPin: newPin, password: ownerPassword }
+    });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json(), { changed: true });
+    const update = writes.find(item => item.sql.includes("UPDATE owner_security_credentials"));
+    assert.ok(update);
+    const storedHash = String(update?.params?.[1]);
+    assert.ok(storedHash.startsWith("$argon2id$"));
+    assert.equal(await argon2.verify(storedHash, newPin), true);
+    assert.equal(JSON.stringify(writes).includes(ownerPassword), false);
+    assert.ok(writes.some(item => item.sql.includes("DELETE FROM owner_action_grants")));
+  } finally {
+    await app.close();
+  }
+});
