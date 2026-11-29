@@ -386,10 +386,24 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
         return genericFailure();
       }
 
-      await pool.query(
-        "UPDATE user_credentials SET failed_login_count = 0, locked_until = NULL, updated_at = now() WHERE user_id = $1",
+      // Re-check lockout atomically after password verification. A concurrent
+      // failed login may have reached the lockout threshold after the initial
+      // account read; a stale unlocked snapshot must never issue a new session.
+      const unlocked = await pool.query<{ user_id: string }>(
+        `UPDATE user_credentials
+            SET failed_login_count = 0, locked_until = NULL, updated_at = now()
+          WHERE user_id = $1
+            AND (locked_until IS NULL OR locked_until <= now())
+          RETURNING user_id`,
         [account.id]
       );
+      if (!unlocked.rowCount) {
+        await pool.query(
+          "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'auth.login.locked', 'user', $1, 'denied')",
+          [account.id]
+        );
+        return genericFailure();
+      }
       await pool.query(
         "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'auth.login.succeeded', 'user', $1, 'success')",
         [account.id]
