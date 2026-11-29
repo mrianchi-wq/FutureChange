@@ -3,6 +3,23 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
 const CONSENT_VERSION = "advance-application-v1";
 
+type JobMatch = {
+  vacancy: {
+    id: string;
+    title: string;
+    employer_name: string;
+    location?: string | null;
+    work_mode: string;
+    employment_type: string;
+    salary_min?: string | number | null;
+    salary_currency?: string | null;
+    job_url: string;
+    source_key: string;
+  };
+  matchScore: number;
+  matchReasons: string[];
+};
+
 type Application = {
   id: string;
   job_title: string;
@@ -56,6 +73,7 @@ function splitList(value: string) {
 export default function ApplicantAutomation() {
   const [permissions, setPermissions] = useState<Permission[]>([]);
   const [applications, setApplications] = useState<Application[]>([]);
+  const [matches, setMatches] = useState<JobMatch[]>([]);
   const [jobTitles, setJobTitles] = useState("");
   const [keywords, setKeywords] = useState("");
   const [locations, setLocations] = useState("");
@@ -80,8 +98,16 @@ export default function ApplicantAutomation() {
     ]);
     if (!permissionResult.response.ok) throw new Error(permissionResult.data?.error ?? "Could not load automation permissions.");
     if (!applicationResult.response.ok) throw new Error(applicationResult.data?.error ?? "Could not load application history.");
-    setPermissions((permissionResult.data?.permissions ?? []) as Permission[]);
+    const nextPermissions = (permissionResult.data?.permissions ?? []) as Permission[];
+    setPermissions(nextPermissions);
     setApplications((applicationResult.data?.applications ?? []) as Application[]);
+    if (nextPermissions.some(permission => permission.status === "active")) {
+      const matchResult = await request("/job-applications/matches");
+      if (matchResult.response.ok) setMatches((matchResult.data?.matches ?? []) as JobMatch[]);
+      else setMatches([]);
+    } else {
+      setMatches([]);
+    }
   }, []);
 
   useEffect(() => {
@@ -173,6 +199,26 @@ export default function ApplicantAutomation() {
 
       <div className="automation-notice">
         <strong>Development preview:</strong> This screen records your authorization only. Job matching, application submission, and employer-status notifications are not live yet.
+      </div>
+
+      <div className="job-match-results">
+        <div className="history-heading">
+          <h3>Recommended job matches</h3>
+          <span>{matches.length} matches</span>
+        </div>
+        {matches.length === 0 ? <p className="muted">No matching vacancies are currently available from your approved, verified sources. New matches will appear when supported sources provide eligible openings.</p> : matches.map(match => (
+          <article className="application-card match-card" key={match.vacancy.id}>
+            <div className="permission-card-top">
+              <strong>{match.vacancy.title}</strong>
+              <span className="match-score">{match.matchScore}% match</span>
+            </div>
+            <p>{match.vacancy.employer_name} · {match.vacancy.location || match.vacancy.work_mode.replace("_", " ")} · {match.vacancy.employment_type}</p>
+            {match.vacancy.salary_min != null && <small>{match.vacancy.salary_min} {match.vacancy.salary_currency || ""}</small>}
+            <ul>{match.matchReasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
+            <a href={match.vacancy.job_url} target="_blank" rel="noreferrer">Review vacancy</a>
+            <small>Source: {match.vacancy.source_key}. Matching is a recommendation only; no application has been submitted.</small>
+          </article>
+        ))}
       </div>
 
       <div className="application-history">
