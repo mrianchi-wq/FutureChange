@@ -10,7 +10,9 @@ BEGIN
      OR to_regclass('public.workspace_invitations') IS NULL
      OR to_regclass('public.applicant_automation_permissions') IS NULL
      OR to_regclass('public.job_application_records') IS NULL
-     OR to_regclass('public.job_application_events') IS NULL THEN
+     OR to_regclass('public.job_application_events') IS NULL
+     OR to_regclass('public.job_source_registry') IS NULL
+     OR to_regclass('public.job_vacancies') IS NULL THEN
     RAISE EXCEPTION 'One or more FutureChange security/application tables are missing';
   END IF;
 
