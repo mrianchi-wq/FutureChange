@@ -1,0 +1,102 @@
+# FutureChange AI Job Application Agent
+
+**Status:** Approved product direction; requirements documented for future implementation.  
+**Approval:** The product owner selected advance permission (Option B): the AI may submit matching applications automatically within permission granted in advance by the individual applicant. Per-application approval is not the default.
+
+## 1. Product objective
+
+Help an individual discover suitable jobs, prepare truthful application materials, submit applications on supported services within the applicant's configured rules, track progress, and receive status notifications.
+
+## 2. Applicant-controlled advance permission
+
+Before automated submission is enabled, the applicant must review and explicitly enable an authorization setting. The authorization must be clear, granular, revocable, and recorded with a version and timestamp.
+
+The applicant should be able to configure:
+- Target job titles, role categories, and keywords.
+- Preferred locations, remote/hybrid/on-site preference, and acceptable travel or relocation.
+- Minimum salary or compensation expectations, currency, and pay period.
+- Employment type, experience level, industries, and other matching criteria.
+- Maximum applications per day and per week.
+- Approved CV/profile version and truthful reusable application answers.
+- Approved job sources/platforms, where integrations are supported.
+- Optional exclusions, such as employers, industries, locations, or roles.
+
+The agent may submit without asking for approval on each application only while the application falls within the active permission. A material change to the permission must require the applicant to review and confirm the updated scope.
+
+## 3. Safe automated submission rules
+
+- Never invent qualifications, education, employment history, certifications, salary history, references, identity details, or answers.
+- Use applicant-provided and verified profile information only.
+- Do not answer unknown or ambiguous questions by guessing. Pause that application and ask the applicant to supply the missing information.
+- Do not submit applications outside the configured filters or volume limits.
+- Do not bypass CAPTCHA, 2FA, access controls, bot protections, or website restrictions.
+- Automate only through supported integrations or permitted website workflows, respecting each service's terms and technical restrictions.
+- Do not impersonate the applicant beyond the explicitly authorized application workflow.
+- Keep credentials and access tokens out of chat, source code, logs, and ordinary application records. Use approved secure authorization flows and secret storage.
+- Provide a visible pause/stop control and a way to revoke permission immediately.
+- If permission expires, is revoked, or a safety check fails, stop further submissions.
+
+## 4. Workflow
+
+1. Applicant creates or imports their career profile and CV.
+2. AI identifies matching vacancies from supported sources.
+3. AI checks each vacancy against the applicant's active criteria and remaining application quota.
+4. AI prepares the application using approved, truthful profile data.
+5. AI submits automatically when all checks pass and the destination permits the workflow.
+6. AI records the application, destination, submission time, job details, and outcome/confirmation reference where available.
+7. Applicant can review the activity history and stop future submissions at any time.
+
+## 5. Application tracking and notifications
+
+The applicant dashboard should track statuses such as:
+- Draft / preparation needed
+- Ready / queued
+- Submitted
+- Application received
+- Under review
+- Interview requested
+- Assessment requested
+- Selected / offer received
+- Rejected
+- Withdrawn
+- Status unknown / update unavailable
+
+Notify applicants about meaningful status changes, interview invitations, assessment deadlines, requests for information, and application failures through in-app notifications, with email and push notifications when those channels are configured.
+
+FutureChange can report a selection or rejection only when the status is supplied by an employer, agency, supported recruitment platform, or a reliable supported communication integration. It must not infer a hiring decision from silence.
+
+## 6. Integration and compliance boundaries
+
+- Prefer official APIs and partner integrations.
+- Use browser automation only on supported websites and only where their terms and access controls permit it.
+- Handle login, consent, and account linking through secure user-authorized flows.
+- Do not defeat bot checks, CAPTCHAs, 2FA, rate limits, or other security controls.
+- Record which source supplied a vacancy and which integration submitted an application.
+- Provide clear disclosure when an application is AI-assisted or submitted automatically where required by the destination or applicable law.
+- Keep applicant-owned career data under the individual's control. Agency access remains subject to explicit, revocable, purpose-bound permission.
+
+## 7. Auditability and privacy
+
+Maintain an applicant-visible history of:
+- The active permission scope and changes to it.
+- Jobs considered, matched, skipped, and the reason for each decision.
+- Applications prepared and submitted, including destination and timestamp.
+- Errors, blocked submissions, missing information, and actions requiring applicant input.
+- Permission pause, resume, expiry, and revocation events.
+
+Minimize retained data, apply tenant isolation, and protect private CVs and documents. Do not expose an individual's application history to an agency or employer unless the individual has authorized that access.
+
+## 8. Implementation sequence
+
+1. Define shared types and database records for applicant automation permissions, job matches, application records, and audit events.
+2. Build applicant settings and the advance-permission consent/revocation UI.
+3. Build job matching and eligibility/limit checks.
+4. Build application preparation and truthful-answer validation.
+5. Add one supported, permitted submission integration at a time after its terms and technical requirements are reviewed.
+6. Build application tracking and status ingestion.
+7. Connect Monitoring & Notification Intelligence for status, deadline, and failure alerts.
+8. Add abuse, privacy, tenant-isolation, revocation, quota, and integration failure tests.
+
+## 9. Not yet implemented or authorized
+
+This document records the approved product direction; it does not mean automated applications are live. No job-board integration, browser automation, external account connection, email/push delivery provider, or production service has been configured by this document. Each integration must be reviewed for terms, security, privacy, and technical feasibility before activation. Cloud provisioning and production deployment remain separate approval gates.
