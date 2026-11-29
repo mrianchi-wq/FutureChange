@@ -70,6 +70,7 @@ The branch contains additive migrations:
 5. `005_workspace_invitations.sql` — expiring, revocable, email-bound invitations with hashed tokens.
 6. `006_job_application_foundation.sql` — applicant-owned, versioned advance-automation permissions, application records and status/activity events.
 7. `007_job_matching_catalog.sql` — reviewed job-source registry and vacancy catalogue for read-only applicant matching.
+8. `008_owner_password_recovery.sql` — one-time offline Master Owner recovery-code digests.
 
 A GitHub Actions PostgreSQL service job has been added to apply these migrations to a disposable PostgreSQL 16 database and assert that the expected security tables and single-active-Owner index exist. This CI database is ephemeral and is not a user or production database.
 
@@ -81,7 +82,7 @@ The GitHub Actions workflow `.github/workflows/security-foundation.yml` runs:
 - API and web production builds;
 - disposable PostgreSQL migration and schema assertions.
 
-At the latest verified run (GitHub Actions run 46264463026), all twenty-one API tests passed, workspace typechecking passed, and both API and web builds passed. The PostgreSQL 16 CI job successfully applied migrations 001–005 to an ephemeral database and passed the security-schema assertions. These results verify the current branch in CI only; they do not represent a persistent or production database.
+At the latest verified run recorded in this plan's 2026-11-29 update (GitHub Actions run 46273676498), all 44 API tests passed, TypeScript checks passed, API and web production builds passed, and the PostgreSQL 16 CI job applied the current migrations including 008 to an ephemeral database and passed the schema assertions. This run verifies commit `ac3fba106c8e2024ebd83fdb03d5d17364abaab1` only; it does not represent a persistent or production database.
 
 ## Workspace invitations and individual data permissions
 
@@ -110,7 +111,7 @@ At the latest verified run (GitHub Actions run 46264463026), all twenty-one API 
 3. Add PostgreSQL integration tests for PIN lockout concurrency, grant expiry/revocation, session revocation and audit records.
 4. Design and implement RLS only after a restricted application DB role is designed. The application role must not own protected tables and must not have `BYPASSRLS`. Do not add permissive placeholder policies.
 5. Connect explicit access grants to private-resource serving routes before enabling policies that depend on them.
-6. Add password reset/recovery with short-lived single-use hashed tokens and session revocation.
+6. Add dedicated route-level and concurrency/replay tests for Master Owner password change, recovery-code regeneration and recovery consumption. Offline recovery codes are implemented; an email-based reset-token flow is not configured or required by the current offline recovery design.
 7. Add session rotation after authentication/privilege changes and a complete CSRF/origin strategy.
 8. Replace process-local rate limiting with a shared production store only after infrastructure approval.
 9. Complete a security review and recovery/restore tests.
@@ -173,3 +174,16 @@ The password-change and recovery API/UI code is subject to CI verification; do n
 7. Complete independent security review and production readiness testing.
 
 Latest workflow evidence should be checked against the current branch head before any release claim. All migrations remain CI-only; no persistent database or cloud resource has been changed.
+
+
+## Follow-up review — 2026-11-29
+
+The latest branch review confirms the recovery-code migration is included in the disposable PostgreSQL CI schema assertions, and the documented verification baseline is 44 passing API tests plus a successful CodeQL workflow. The following are still explicitly unverified and must remain release blockers:
+
+- Dedicated route-level tests for the Master Owner password-change endpoint.
+- Dedicated route-level tests for recovery-code regeneration and recovery consumption, including concurrent use of the same code and replay after successful consumption.
+- PostgreSQL concurrency tests for PIN failed-attempt lockout and authorization-grant issuance/consumption.
+- A focused review of login lockout behavior under simultaneous correct and incorrect login attempts.
+- End-to-end browser tests proving that Owner password/PIN/recovery-code inputs and one-time recovery-code displays are cleared at the expected lifecycle boundaries.
+
+Do not interpret a green build, unit/API test suite, or CodeQL run as a penetration test or as evidence that tenant isolation is production-enforced.
