@@ -112,7 +112,7 @@ test("Owner action grant is bound to its scope and consumed once", async () => {
   const request = {
     headers: { cookie: "fc_session=session-token; fc_owner_action=one-time-token" }
   } as unknown as import("fastify").FastifyRequest;
-  const reply = { header: () => reply } as unknown as import("fastify").FastifyReply;
+  const reply = { header: () => undefined } as unknown as import("fastify").FastifyReply;
 
   assert.equal(await consumeOwnerActionGrant(poolStub, request, reply, "platform.settings.manage"), true);
   assert.equal(await consumeOwnerActionGrant(poolStub, request, reply, "platform.settings.manage"), false);
