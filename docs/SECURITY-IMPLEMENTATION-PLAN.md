@@ -123,3 +123,17 @@ Required negative tests before any RLS migration is considered verified:
 - transaction completion/rollback clears the local context before a pooled connection is reused.
 
 Do not add permissive placeholder policies or apply an RLS migration to a live database before the transaction-context helper, restricted database role and negative tests exist.
+
+
+## Master Owner Security PIN — implementation status
+
+Added the development migration `database/003_owner_security_pin.sql` and API routes:
+- `POST /auth/owner/security-pin/setup`: authenticated Master Owner only; accepts matching 6–12 digit PIN values once; stores an Argon2id hash only.
+- `POST /auth/owner/security-pin/verify`: authenticated Master Owner only; verifies the PIN, audits success/failure, and temporarily locks verification after five consecutive failures.
+
+Important limitations and deployment gates:
+- The migration has not been applied to any database.
+- No actual PIN has been created; the owner must enter it privately through a trusted FutureChange setup interface.
+- These routes are API foundations, not a complete user-facing setup screen.
+- A successful verification currently returns a response only; it does not yet issue a short-lived, action-scoped authorization grant or protect sensitive Owner actions. Do not treat the PIN as an active enforcement barrier until that authorization layer and its tests are implemented.
+- Do not send a PIN through chat, source control, logs, environment variables, or support channels.
