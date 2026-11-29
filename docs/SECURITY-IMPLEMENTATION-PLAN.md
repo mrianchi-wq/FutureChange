@@ -83,12 +83,12 @@ At the latest verified run (GitHub Actions run 38), all fourteen API tests passe
 1. Connect every sensitive Owner mutation to the scope-specific grant-consumption helper and add route-level denial tests.
 2. Implement secure workspace invitation, membership acceptance, role-change and revocation workflows with anti-enumeration and audit coverage.
 3. Add PostgreSQL integration tests for PIN lockout concurrency, grant expiry/revocation, session revocation and audit records.
-3. Review and implement RLS policies only after a restricted application DB role is designed. The application role must not own protected tables and must not have `BYPASSRLS`. Do not add permissive placeholder policies.
-4. Build safe membership invitation/management operations and explicit access-grant workflows before enabling policies that depend on them.
-5. Add password reset/recovery with short-lived single-use hashed tokens and session revocation.
-6. Add session rotation after authentication/privilege changes and a complete CSRF/origin strategy.
-7. Replace process-local rate limiting with a shared production store only after infrastructure approval.
-8. Complete a security review and recovery/restore tests.
+4. Design and implement RLS only after a restricted application DB role is designed. The application role must not own protected tables and must not have `BYPASSRLS`. Do not add permissive placeholder policies.
+5. Build explicit access-grant workflows before enabling policies that depend on them.
+6. Add password reset/recovery with short-lived single-use hashed tokens and session revocation.
+7. Add session rotation after authentication/privilege changes and a complete CSRF/origin strategy.
+8. Replace process-local rate limiting with a shared production store only after infrastructure approval.
+9. Complete a security review and recovery/restore tests.
 
 ## RLS and tenant-isolation guardrails
 
