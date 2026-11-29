@@ -544,6 +544,183 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
     }
   );
 
+
+  // Owner security management: session inventory, revocation, and PIN rotation.
+  // Sensitive mutations consume a fresh, session-bound owner.security.manage grant.
+  app.get("/auth/owner/security/sessions", async (request, reply) => {
+    const owner = await loadSession(pool, request);
+    if (!owner) return reply.code(401).send({ error: "Authentication required." });
+    if (owner.role !== "master_owner") return reply.code(403).send({ error: "Master Owner access required." });
+    const currentToken = cookieValue(request, SESSION_COOKIE);
+    if (!currentToken) return reply.code(401).send({ error: "Authentication required." });
+    const sessions = await pool.query<{
+      id: string; created_at: Date; last_seen_at: Date; expires_at: Date;
+      user_agent: string | null; current: boolean;
+    }>(
+      `SELECT id, created_at, last_seen_at, expires_at, user_agent,
+              token_hash = $2 AS current
+         FROM auth_sessions
+        WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now()
+        ORDER BY last_seen_at DESC
+        LIMIT 100`,
+      [owner.id, digest(currentToken)]
+    );
+    return reply.send({ sessions: sessions.rows });
+  });
+
+  app.post<{ Params: { sessionId: string } }>(
+    "/auth/owner/security/sessions/:sessionId/revoke",
+    {
+      config: { rateLimit: { max: 10, timeWindow: "15 minutes" } },
+      schema: {
+        params: {
+          type: "object", additionalProperties: false, required: ["sessionId"],
+          properties: { sessionId: { type: "string", format: "uuid" } }
+        }
+      }
+    },
+    async (request, reply) => {
+      const owner = await loadSession(pool, request);
+      if (!owner) return reply.code(401).send({ error: "Authentication required." });
+      if (owner.role !== "master_owner") return reply.code(403).send({ error: "Master Owner access required." });
+      if (!(await consumeOwnerActionGrant(pool, request, reply, "owner.security.manage"))) {
+        return reply.code(403).send({ error: "Verify your Security PIN to authorize this action." });
+      }
+      const currentToken = cookieValue(request, SESSION_COOKIE);
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const target = await client.query<{ token_hash: string }>(
+          "SELECT token_hash FROM auth_sessions WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL FOR UPDATE",
+          [request.params.sessionId, owner.id]
+        );
+        if (!target.rowCount) {
+          await client.query("ROLLBACK");
+          return reply.code(404).send({ error: "Active session not found." });
+        }
+        if (target.rows[0].token_hash === digest(currentToken ?? "")) {
+          await client.query("ROLLBACK");
+          return reply.code(400).send({ error: "Use sign out to end the current session." });
+        }
+        await client.query(
+          "UPDATE auth_sessions SET revoked_at = now() WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL",
+          [request.params.sessionId, owner.id]
+        );
+        await client.query(
+          "DELETE FROM owner_action_grants WHERE user_id = $1 AND session_token_hash = $2 AND consumed_at IS NULL",
+          [owner.id, target.rows[0].token_hash]
+        );
+        await client.query(
+          "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'owner.security.session_revoked', 'auth_session', $2, 'success')",
+          [owner.id, request.params.sessionId]
+        );
+        await client.query("COMMIT");
+        return reply.send({ revoked: true });
+      } catch (error) {
+        try { await client.query("ROLLBACK"); } catch { /* preserve original error */ }
+        throw error;
+      } finally {
+        client.release();
+      }
+    }
+  );
+
+  app.get("/auth/owner/security/audit", async (request, reply) => {
+    const owner = await loadSession(pool, request);
+    if (!owner) return reply.code(401).send({ error: "Authentication required." });
+    if (owner.role !== "master_owner") return reply.code(403).send({ error: "Master Owner access required." });
+    if (!(await consumeOwnerActionGrant(pool, request, reply, "owner.security.manage"))) {
+      return reply.code(403).send({ error: "Verify your Security PIN to view security history." });
+    }
+    const events = await pool.query<{
+      id: string; action: string; target_type: string | null; outcome: string;
+      metadata: Record<string, unknown>; created_at: Date;
+    }>(
+      `SELECT id, action, target_type, outcome, metadata, created_at
+         FROM audit_events
+        WHERE actor_user_id = $1
+          AND (action LIKE 'owner.security.%' OR action LIKE 'owner.action_grant.%' OR action LIKE 'auth.%')
+        ORDER BY created_at DESC
+        LIMIT 100`,
+      [owner.id]
+    );
+    return reply.send({ events: events.rows });
+  });
+
+  app.post<{ Body: SecurityPinBody }>(
+    "/auth/owner/security-pin/change",
+    {
+      config: { rateLimit: { max: 3, timeWindow: "15 minutes" } },
+      schema: {
+        body: {
+          type: "object", additionalProperties: false,
+          required: ["pin", "confirmPin", "password"],
+          properties: {
+            pin: { type: "string", minLength: 6, maxLength: 12, pattern: "^[0-9]+$" },
+            confirmPin: { type: "string", minLength: 6, maxLength: 12, pattern: "^[0-9]+$" },
+            password: { type: "string", minLength: 12, maxLength: 128 }
+          }
+        }
+      }
+    },
+    async (request, reply) => {
+      const owner = await loadSession(pool, request);
+      if (!owner) return reply.code(401).send({ error: "Authentication required." });
+      if (owner.role !== "master_owner") return reply.code(403).send({ error: "Master Owner access required." });
+      if (!isValidOwnerSecurityPin(request.body.pin) || request.body.pin !== request.body.confirmPin) {
+        return reply.code(400).send({ error: "PINs must match and contain 6 to 12 digits." });
+      }
+      if (!validPassword(request.body.password)) {
+        return reply.code(400).send({ error: "Re-enter your Master Owner password to change the Security PIN." });
+      }
+      const credentials = await pool.query<{ password_hash: string }>(
+        "SELECT password_hash FROM user_credentials WHERE user_id = $1",
+        [owner.id]
+      );
+      if (!credentials.rows[0] || !(await argon2.verify(credentials.rows[0].password_hash, request.body.password))) {
+        await pool.query(
+          "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'owner.security_pin.change_reauth_failed', 'user', $1, 'denied')",
+          [owner.id]
+        );
+        return reply.code(401).send({ error: "Owner password verification failed." });
+      }
+      const pinHash = await argon2.hash(request.body.pin, {
+        type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1
+      });
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const changed = await client.query(
+          `UPDATE owner_security_credentials
+              SET pin_hash = $2, failed_attempts = 0, locked_until = NULL, updated_at = now()
+            WHERE user_id = $1
+            RETURNING user_id`,
+          [owner.id, pinHash]
+        );
+        if (!changed.rowCount) {
+          await client.query("ROLLBACK");
+          return reply.code(409).send({ error: "Configure your Security PIN before changing it." });
+        }
+        await client.query(
+          "DELETE FROM owner_action_grants WHERE user_id = $1 AND consumed_at IS NULL",
+          [owner.id]
+        );
+        await client.query(
+          "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'owner.security_pin.changed', 'user', $1, 'success')",
+          [owner.id]
+        );
+        await client.query("COMMIT");
+      } catch (error) {
+        try { await client.query("ROLLBACK"); } catch { /* preserve original error */ }
+        throw error;
+      } finally {
+        client.release();
+      }
+      clearOwnerActionCookie(reply);
+      return reply.send({ changed: true });
+    }
+  );
+
   app.get("/auth/me", async (request, reply) => {
     const user = await loadSession(pool, request);
     if (!user) return reply.code(401).send({ error: "Authentication required." });
