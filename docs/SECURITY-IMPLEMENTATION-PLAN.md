@@ -34,7 +34,7 @@
 - PIN verification requires a defined action scope.
 - Successful verification issues a random five-minute, single-use grant in an HttpOnly cookie. Only its SHA-256 digest is stored.
 - Grants are bound to the exact active session-token digest and requested scope.
-- `consumeOwnerActionGrant(pool, request, reply, requiredScope)` checks the authenticated Master Owner and atomically consumes an unused, unexpired grant.
+- `consumeOwnerActionGrant(pool, request, reply, requiredScope)` locks and rechecks the active session inside a transaction, then atomically consumes an unused, unexpired grant.
 - Logout revokes outstanding grants and clears the grant cookie.
 - Grant success/failure and PIN setup/verification events are audited.
 
@@ -68,7 +68,7 @@ The GitHub Actions workflow `.github/workflows/security-foundation.yml` runs:
 - API and web production builds;
 - disposable PostgreSQL migration and schema assertions.
 
-At the latest verified API/web run, all eight API tests passed, workspace typechecking passed, and both API and web builds passed. The separate PostgreSQL migration job was added afterward; its result must be checked before claiming migration verification.
+At the latest verified run, all nine API tests passed, workspace typechecking passed, and both API and web builds passed. The PostgreSQL 16 CI job also successfully applied migrations 001–004 to an ephemeral database and passed the security-schema assertions. These results verify the current branch in CI only; they do not represent a persistent or production database.
 
 ## Remaining security work
 
