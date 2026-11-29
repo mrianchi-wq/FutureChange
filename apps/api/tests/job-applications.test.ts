@@ -205,3 +205,24 @@ test("application event history does not reveal another applicant's application"
     assert.deepEqual(ownershipCheck?.params, [PERMISSION_ID, USER_ID]);
   } finally { await app.close(); }
 });
+
+test("job matching requires an authenticated applicant and active permission", async () => {
+  const unauthenticated = fixture({ authenticated: false });
+  const deniedApp = await appFor(unauthenticated.pool);
+  try {
+    const denied = await deniedApp.inject({ method: "GET", url: "/job-applications/matches" });
+    assert.equal(denied.statusCode, 401);
+  } finally { await deniedApp.close(); }
+
+  const authenticated = fixture();
+  const app = await appFor(authenticated.pool);
+  try {
+    const response = await app.inject({
+      method: "GET",
+      url: "/job-applications/matches",
+      headers: { cookie: "fc_session=valid-session" }
+    });
+    assert.equal(response.statusCode, 409);
+    assert.match(response.json().error, /active advance-application permission/i);
+  } finally { await app.close(); }
+});
