@@ -4,7 +4,7 @@ import Fastify from "fastify";
 import rateLimit from "@fastify/rate-limit";
 import argon2 from "argon2";
 import type { Pool } from "pg";
-import { registerAuthRoutes } from "../apps/api/src/auth.js";
+import { registerAuthRoutes } from "../src/auth.js";
 
 const hashOptions = {
   type: argon2.argon2id,
