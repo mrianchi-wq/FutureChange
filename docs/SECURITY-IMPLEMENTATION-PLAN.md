@@ -162,7 +162,7 @@ The UI and API have not been built or run in an integrated environment. Do not t
 Added migration `database/004_owner_action_grants.sql` and backend support:
 - PIN verification now requires a defined action scope and issues a cryptographically random five-minute authorization token in an HttpOnly, SameSite=Strict cookie.
 - Only the SHA-256 digest is stored in `owner_action_grants`; the raw grant is not returned in JSON.
-- `consumeOwnerActionGrant(pool, request, reply, requiredScope)` verifies the authenticated Master Owner session and atomically consumes a non-expired, unused grant bound to the exact requested scope.
+- `consumeOwnerActionGrant(pool, request, reply, requiredScope)` verifies the authenticated Master Owner session and atomically consumes a non-expired, unused grant bound to the exact requested scope and the exact session-token digest that created it.
 - Successful consumption and denied attempts are audited. Logout revokes outstanding grants and clears the grant cookie.
 - Added tests for one-time consumption and scope mismatch.
 
