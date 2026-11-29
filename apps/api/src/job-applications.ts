@@ -95,6 +95,9 @@ export async function registerJobApplicationRoutes(app: FastifyInstance, pool: P
       if (request.body.scope.minimumSalary !== undefined && !request.body.scope.salaryCurrency) {
         return reply.code(400).send({ error: "A three-letter currency is required when a minimum salary is set." });
       }
+      if (request.body.expiresAt && (!Number.isFinite(Date.parse(request.body.expiresAt)) || Date.parse(request.body.expiresAt) <= Date.now())) {
+        return reply.code(400).send({ error: "Permission expiry must be a future date and time." });
+      }
 
       try {
         const permission = await withUserTransaction(pool, user.id, async client => {
