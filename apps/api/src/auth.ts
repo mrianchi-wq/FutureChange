@@ -320,10 +320,11 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
         display_name: string | null;
         password_hash: string;
         failed_login_count: number;
+        locked_until: Date | null;
         role: string | null;
       }>(
         `SELECT u.id, u.email, u.display_name, c.password_hash,
-                c.failed_login_count, pr.role
+                c.failed_login_count, c.locked_until, pr.role
            FROM app_users u
            JOIN user_credentials c ON c.user_id = u.id
            LEFT JOIN platform_roles pr
@@ -346,7 +347,16 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
         return genericFailure();
       }
 
+      // Locked accounts still perform an Argon2id verification to avoid
+      // exposing account lock state through a noticeably faster response.
       const matches = await argon2.verify(account.password_hash, request.body.password);
+      if (account.locked_until && account.locked_until.getTime() > Date.now()) {
+        await pool.query(
+          "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'auth.login.locked', 'user', $1, 'denied')",
+          [account.id]
+        );
+        return genericFailure();
+      }
       if (!matches) {
         await pool.query(
           `UPDATE user_credentials
@@ -354,7 +364,14 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
                     WHEN updated_at < now() - interval '15 minutes' THEN 1
                     ELSE failed_login_count + 1
                   END,
-                  locked_until = NULL,
+                  locked_until = CASE
+                    WHEN (CASE
+                      WHEN updated_at < now() - interval '15 minutes' THEN 1
+                      ELSE failed_login_count + 1
+                    END) >= 10
+                    THEN now() + interval '15 minutes'
+                    ELSE NULL
+                  END,
                   updated_at = now()
             WHERE user_id = $1`,
           [account.id]
