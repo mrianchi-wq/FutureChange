@@ -38,7 +38,7 @@
 - Logout revokes outstanding grants and clears the grant cookie.
 - Grant success/failure and PIN setup/verification events are audited.
 
-**Important:** No sensitive business-operation route has yet been connected to `consumeOwnerActionGrant`. Every sensitive Owner mutation must call the helper with its exact required scope before performing the action. Until that work is complete, do not treat PIN verification as a universal enforcement barrier.
+**Enforcement status:** The existing Master Owner security mutations now consume a fresh `owner.security.manage` grant before changing the Security PIN, changing the Owner password, regenerating offline recovery codes, or revoking another login session. Viewing the Owner security audit also consumes a fresh grant. The web interface requests a new PIN verification before these actions. Future platform-administration mutations (settings, accounts, organizations, monitoring, billing, and data-access administration) must call `consumeOwnerActionGrant` with their exact scope before those routes are implemented or exposed. PIN verification is not a universal authorization barrier for routes that do not explicitly enforce it.
 
 ### Tenant onboarding routes
 
@@ -106,7 +106,7 @@ At the latest verified run recorded in this plan's 2026-11-29 update (GitHub Act
 
 ## Remaining security work
 
-1. Connect every sensitive Owner mutation to the scope-specific grant-consumption helper and add route-level denial tests.
+1. Add successful-path, replay, expiry and concurrency tests for the protected Owner credential/security routes; the current route-level negative test confirms that missing PIN grants block the three credential mutations.
 2. Implement controlled membership role changes/removal and secure email delivery for invitations; current invite creation, acceptance and revocation are in place.
 3. Add PostgreSQL integration tests for PIN lockout concurrency, grant expiry/revocation, session revocation and audit records.
 4. Design and implement RLS only after a restricted application DB role is designed. The application role must not own protected tables and must not have `BYPASSRLS`. Do not add permissive placeholder policies.
@@ -143,7 +143,7 @@ Required negative tests:
 - No migrations have been applied to a persistent or production database.
 - No production database, cloud resource, secret manager, or deployment has been provisioned.
 - No real user or Master Owner account has been created.
-- No sensitive Owner business operation is yet protected by PIN grants.
+- Existing Owner credential/security mutations use scoped PIN grants; future platform-administration mutation routes still require exact-scope enforcement before exposure.
 - No RLS policy is enabled.
 - No merge to `main` or production release has occurred.
 
@@ -175,6 +175,22 @@ The password-change and recovery API/UI code is subject to CI verification; do n
 
 Latest workflow evidence should be checked against the current branch head before any release claim. All migrations remain CI-only; no persistent database or cloud resource has been changed.
 
+
+## Stage 2 Security Completion update — 2026-11-29
+
+The following changes have been implemented on `stage-2-security-foundation`:
+
+- Master Owner Security PIN changes now require a fresh, single-use `owner.security.manage` grant as well as password reauthentication.
+- Master Owner password changes now require a fresh, single-use `owner.security.manage` grant as well as current-password reauthentication.
+- Offline recovery-code regeneration now requires a fresh, single-use `owner.security.manage` grant as well as current-password reauthentication.
+- Existing session revocation and security-audit access continue to consume scoped grants.
+- The web interface requests a fresh PIN for each sensitive Owner action and clears the PIN input after verification.
+- A route-level negative test checks that all three credential mutations return 403 and perform no credential/recovery-code writes when a PIN grant is missing.
+- The successful PIN-rotation test now supplies a session-bound grant.
+
+The offline recovery endpoint remains available without a PIN because it is the emergency path for an Owner who has lost access to the authenticated account. It still requires a valid unused recovery code and revokes previous sessions.
+
+The changes are awaiting CI verification at the latest branch head. This is development hardening only; it does not configure a live Owner account or create a password, PIN, or recovery code.
 
 ## Follow-up review — 2026-11-29
 
