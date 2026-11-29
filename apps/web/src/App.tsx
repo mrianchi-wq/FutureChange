@@ -60,7 +60,7 @@ export default function App() {
 
   async function createPin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!/^\\d{6,12}$/.test(pin) || pin !== confirmPin) {
+    if (!/^\d{6,12}$/.test(pin) || pin !== confirmPin) {
       setMessage("Enter matching PINs containing 6–12 digits.");
       return;
     }
