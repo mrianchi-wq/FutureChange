@@ -40,6 +40,14 @@
 
 **Important:** No sensitive business-operation route has yet been connected to `consumeOwnerActionGrant`. Every sensitive Owner mutation must call the helper with its exact required scope before performing the action. Until that work is complete, do not treat PIN verification as a universal enforcement barrier.
 
+### Tenant onboarding routes
+
+- Added authenticated `GET /workspaces`, listing only the current user's personal workspace and workspaces where the user has an active membership.
+- Added authenticated `POST /organizations`, creating the organization, corresponding workspace, and initial active owner membership in one transaction.
+- The authenticated user ID is derived from the verified server-side session; request-supplied user IDs are ignored.
+- Organization creation is rate-limited and audited.
+- No arbitrary membership invitation, role-change, or revocation endpoint is exposed yet.
+
 ### Tenant transaction context
 
 - Added `withUserTransaction(pool, authenticatedUserId, operation)`.
@@ -68,12 +76,13 @@ The GitHub Actions workflow `.github/workflows/security-foundation.yml` runs:
 - API and web production builds;
 - disposable PostgreSQL migration and schema assertions.
 
-At the latest verified run, all ten API tests passed, workspace typechecking passed, and both API and web builds passed. The PostgreSQL 16 CI job also successfully applied migrations 001–004 to an ephemeral database and passed the security-schema assertions. These results verify the current branch in CI only; they do not represent a persistent or production database.
+At the latest verified run (GitHub Actions run 38), all fourteen API tests passed, workspace typechecking passed, and both API and web builds passed. The PostgreSQL 16 CI job also successfully applied migrations 001–004 to an ephemeral database and passed the security-schema assertions. These results verify the current branch in CI only; they do not represent a persistent or production database.
 
 ## Remaining security work
 
 1. Connect every sensitive Owner mutation to the scope-specific grant-consumption helper and add route-level denial tests.
-2. Add PostgreSQL integration tests for PIN lockout concurrency, grant expiry/revocation, session revocation and audit records.
+2. Implement secure workspace invitation, membership acceptance, role-change and revocation workflows with anti-enumeration and audit coverage.
+3. Add PostgreSQL integration tests for PIN lockout concurrency, grant expiry/revocation, session revocation and audit records.
 3. Review and implement RLS policies only after a restricted application DB role is designed. The application role must not own protected tables and must not have `BYPASSRLS`. Do not add permissive placeholder policies.
 4. Build safe membership invitation/management operations and explicit access-grant workflows before enabling policies that depend on them.
 5. Add password reset/recovery with short-lived single-use hashed tokens and session revocation.
