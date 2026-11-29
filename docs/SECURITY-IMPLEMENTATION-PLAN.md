@@ -1,6 +1,6 @@
 # Stage 2 security foundation
 
-Status: design and database foundation in progress. This is not production-ready authentication.
+Status: initial API and database foundation exists on the development branch. Verification is in progress. This is not production-ready authentication.
 
 ## Approved requirements
 
@@ -61,10 +61,9 @@ Status: design and database foundation in progress. This is not production-ready
 5. Add tenant-isolation and negative authorization tests.
 6. Perform security review and restore/recovery tests before production use.
 
-
 ## Implementation checkpoint — branch only
 
-The `stage-2-security-foundation` branch now contains an initial API implementation for:
+The `stage-2-security-foundation` branch contains an initial API implementation for:
 - one-time Master Owner bootstrap guarded by a private `OWNER_SETUP_TOKEN` environment variable;
 - owner-selected password hashing with Argon2id;
 - email/password login;
@@ -73,7 +72,18 @@ The `stage-2-security-foundation` branch now contains an initial API implementat
 - session lookup, logout/revocation and basic per-route rate limits;
 - a separate platform-role record for the Master Owner.
 
-This code has **not** been typechecked, integration-tested or security-reviewed in a running environment. It is not production-ready. The database migration must be applied to a disposable local database before exercising these routes. The web setup/login interface, ordinary user registration, password recovery, CSRF strategy for any future cross-site deployment, database row-level security, full authorization middleware and tenant-isolation tests remain outstanding.
+Read-only compatibility review confirmed that `database/001_initial_foundation.sql` defines the `app_users` UUID primary key and the `email` and `display_name` columns used by the owner setup route. The additive security migration references that existing UUID key.
+
+The current implementation still requires remediation and verification:
+- login failures for unknown email addresses do not currently create audit events;
+- account lockout behaviour needs review against the approved anti-denial-of-service requirement;
+- authorization middleware and protected administrative endpoints are not implemented;
+- database row-level security and tenant-isolation policies are not implemented;
+- password recovery, ordinary user registration and the web setup/login interface are not implemented;
+- session rotation after privilege changes and a complete CSRF strategy remain outstanding;
+- no automated test suite or CI verification has yet been established for this security foundation.
+
+The code has **not** been typechecked, integration-tested or security-reviewed in a running environment. It is not production-ready. No database migration has been applied to a live or disposable database.
 
 ## Explicitly not done
 
@@ -82,4 +92,5 @@ This code has **not** been typechecked, integration-tested or security-reviewed 
 - No production authentication endpoint is enabled.
 - No user or Master Owner account has been created.
 - The migration has not been executed against a database.
-- The branch implementation has not yet passed typecheck, integration tests or security review.
+- No tests have been run or passed.
+- No production deployment or merge to `main` has occurred.
