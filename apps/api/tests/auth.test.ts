@@ -292,3 +292,67 @@ test("Owner PIN setup stores only an Argon2id hash and never persists the submit
     await app.close();
   }
 });
+
+
+test("Owner action grant is rejected when the underlying login session is revoked or expired", async () => {
+  const statements: string[] = [];
+  const poolQuery = async (sql: string) => {
+    statements.push(sql);
+    if (sql.includes("FROM auth_sessions s")) {
+      return { rows: [{
+        id: "owner-1",
+        email: "owner@example.com",
+        display_name: "Owner",
+        role: "master_owner"
+      }], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 1 };
+  };
+  const clientQuery = async (sql: string) => {
+    statements.push(sql);
+    if (sql.includes("SELECT id FROM auth_sessions")) {
+      return { rows: [], rowCount: 0 };
+    }
+    return { rows: [], rowCount: 1 };
+  };
+  const poolStub = {
+    query: poolQuery,
+    connect: async () => ({ query: clientQuery, release: () => undefined })
+  } as unknown as Pool;
+  const request = {
+    headers: { cookie: "fc_session=revoked-session; fc_owner_action=one-time-token" }
+  } as unknown as import("fastify").FastifyRequest;
+  const reply = { header: () => undefined } as unknown as import("fastify").FastifyReply;
+
+  assert.equal(await consumeOwnerActionGrant(poolStub, request, reply, "platform.settings.manage"), false);
+  assert.equal(statements.some(sql => sql.includes("UPDATE owner_action_grants")), false);
+  assert.ok(statements.some(sql => sql.includes("ROLLBACK")));
+});
+
+test("ordinary users cannot consume Master Owner action grants", async () => {
+  let connected = false;
+  const poolStub = {
+    query: async (sql: string) => {
+      if (sql.includes("FROM auth_sessions s")) {
+        return { rows: [{
+          id: "member-1",
+          email: "member@example.com",
+          display_name: "Member",
+          role: null
+        }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 1 };
+    },
+    connect: async () => {
+      connected = true;
+      throw new Error("ordinary users must not reach grant storage");
+    }
+  } as unknown as Pool;
+  const request = {
+    headers: { cookie: "fc_session=member-session; fc_owner_action=one-time-token" }
+  } as unknown as import("fastify").FastifyRequest;
+  const reply = { header: () => undefined } as unknown as import("fastify").FastifyReply;
+
+  assert.equal(await consumeOwnerActionGrant(poolStub, request, reply, "platform.settings.manage"), false);
+  assert.equal(connected, false);
+});
