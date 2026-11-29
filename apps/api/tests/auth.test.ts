@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
 import Fastify from "fastify";
@@ -575,6 +576,110 @@ test("sensitive Owner credential mutations reject requests without a fresh Secur
       false,
       "credential and recovery-code mutations must not run when PIN authorization is missing"
     );
+  } finally {
+    await app.close();
+  }
+});
+
+test("Master Owner password change consumes a PIN grant and revokes previous sessions", async () => {
+  const ownerId = "00000000-0000-4000-8000-000000000001";
+  const currentPassword = "current-owner-password-for-test";
+  const newPassword = "replacement-owner-password-for-test";
+  const currentHash = await argon2.hash(currentPassword, hashOptions);
+  const writes: Array<{ sql: string; params?: unknown[] }> = [];
+  const owner = { id: ownerId, email: "owner@example.com", display_name: "Owner", role: "master_owner" };
+  const poolQuery = async (sql: string) => {
+    if (sql.includes("FROM auth_sessions s")) return { rows: [owner], rowCount: 1 };
+    if (sql.includes("SELECT password_hash FROM user_credentials")) {
+      return { rows: [{ password_hash: currentHash }], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 1 };
+  };
+  const clientQuery = async (sql: string, params?: unknown[]) => {
+    writes.push({ sql, params });
+    if (sql.includes("SELECT id FROM auth_sessions")) return { rows: [{ id: "session-1" }], rowCount: 1 };
+    if (sql.includes("UPDATE owner_action_grants")) return { rows: [{ id: "grant-1" }], rowCount: 1 };
+    if (sql.includes("UPDATE user_credentials")) return { rows: [{ user_id: ownerId }], rowCount: 1 };
+    return { rows: [], rowCount: 1 };
+  };
+  const poolStub = {
+    query: poolQuery,
+    connect: async () => ({ query: clientQuery, release: () => undefined })
+  } as unknown as Pool;
+  const app = Fastify({ logger: false });
+  await app.register(rateLimit, { global: false, hook: "preHandler" });
+  await registerAuthRoutes(app, poolStub);
+
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/auth/owner/password/change",
+      headers: { cookie: "fc_session=active-owner-session; fc_owner_action=password-change-grant" },
+      payload: { currentPassword, newPassword, confirmPassword: newPassword }
+    });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json(), { changed: true, sessionsRevoked: true });
+    const passwordUpdate = writes.find(item => item.sql.includes("UPDATE user_credentials"));
+    assert.ok(passwordUpdate);
+    const storedHash = String(passwordUpdate?.params?.[1]);
+    assert.ok(storedHash.startsWith("$argon2id$"));
+    assert.equal(await argon2.verify(storedHash, newPassword), true);
+    assert.equal(JSON.stringify(writes).includes(currentPassword), false);
+    assert.equal(JSON.stringify(writes).includes(newPassword), false);
+    assert.ok(writes.some(item => item.sql.includes("UPDATE auth_sessions SET revoked_at")));
+    assert.ok(writes.some(item => item.sql.includes("INSERT INTO auth_sessions")));
+    assert.ok(writes.some(item => item.sql.includes("DELETE FROM owner_action_grants")));
+  } finally {
+    await app.close();
+  }
+});
+
+
+test("Owner recovery-code regeneration consumes a PIN grant and stores only digests", async () => {
+  const ownerId = "00000000-0000-4000-8000-000000000001";
+  const currentPassword = "owner-password-for-recovery-codes-test";
+  const currentHash = await argon2.hash(currentPassword, hashOptions);
+  const writes: Array<{ sql: string; params?: unknown[] }> = [];
+  const storedHashes: string[] = [];
+  const owner = { id: ownerId, email: "owner@example.com", display_name: "Owner", role: "master_owner" };
+  const poolQuery = async (sql: string) => {
+    if (sql.includes("FROM auth_sessions s")) return { rows: [owner], rowCount: 1 };
+    if (sql.includes("SELECT password_hash FROM user_credentials")) {
+      return { rows: [{ password_hash: currentHash }], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 1 };
+  };
+  const clientQuery = async (sql: string, params?: unknown[]) => {
+    writes.push({ sql, params });
+    if (sql.includes("SELECT id FROM auth_sessions")) return { rows: [{ id: "session-1" }], rowCount: 1 };
+    if (sql.includes("UPDATE owner_action_grants")) return { rows: [{ id: "grant-1" }], rowCount: 1 };
+    if (sql.includes("INSERT INTO owner_password_recovery_codes")) storedHashes.push(String(params?.[1]));
+    return { rows: [], rowCount: 1 };
+  };
+  const poolStub = {
+    query: poolQuery,
+    connect: async () => ({ query: clientQuery, release: () => undefined })
+  } as unknown as Pool;
+  const app = Fastify({ logger: false });
+  await app.register(rateLimit, { global: false, hook: "preHandler" });
+  await registerAuthRoutes(app, poolStub);
+
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/auth/owner/recovery-codes/regenerate",
+      headers: { cookie: "fc_session=active-owner-session; fc_owner_action=recovery-code-grant" },
+      payload: { currentPassword }
+    });
+    assert.equal(response.statusCode, 200);
+    const codes = response.json().recoveryCodes as string[];
+    assert.equal(codes.length, 10);
+    assert.equal(storedHashes.length, 10);
+    const expectedHashes = codes.map(code => createHash("sha256").update(code, "utf8").digest("hex"));
+    assert.deepEqual(storedHashes, expectedHashes);
+    assert.equal(JSON.stringify(writes).includes(currentPassword), false);
+    assert.equal(expectedHashes.some(hash => codes.includes(hash)), false);
+    assert.ok(writes.some(item => item.sql.includes("DELETE FROM owner_password_recovery_codes")));
   } finally {
     await app.close();
   }
