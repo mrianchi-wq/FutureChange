@@ -36,7 +36,8 @@ This document describes the current feature branch. It does not imply production
 ### Smart AI
 - Private conversation history.
 - OpenAI-compatible provider adapter configured only through server environment variables.
-- Read tools: read own CV, read own portfolio, list own applications and search own matching jobs.\n- Explicit-intent write tools can save a private CV draft, add a private portfolio entry, save job preferences or record an application the applicant says they already submitted. These tools cannot publish a portfolio or submit a job application.
+- Read tools: read own CV, read own portfolio, list own applications and search own matching jobs.
+- Explicit-intent write tools can save a private CV draft, add a private portfolio entry, save job preferences or record an application the applicant says they already submitted. These tools cannot publish a portfolio or submit a job application.
 - The assistant must not claim a job was submitted unless an application record confirms it.
 - Provider must be configured before Smart AI can answer. The provider is not selected or configured in this repository.
 
