@@ -7,8 +7,8 @@ import pg from "pg";
 const { Pool } = pg;
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const migrationDirectory = resolve(root, "database");
-const connectionString = process.env.DATABASE_URL;
-if (!connectionString) throw new Error("DATABASE_URL is required to run migrations.");
+const connectionString = process.env.MIGRATION_DATABASE_URL || process.env.DATABASE_URL;
+if (!connectionString) throw new Error("MIGRATION_DATABASE_URL or DATABASE_URL is required to run migrations.");
 
 const pool = new Pool({ connectionString, max: 1 });
 const client = await pool.connect();
@@ -39,6 +39,11 @@ try {
       await client.query("ROLLBACK");
       throw error;
     }
+  }
+  const appLoginRole = (process.env.APP_DATABASE_LOGIN_ROLE ?? "").trim();
+  if (appLoginRole) {
+    if (!/^[a-z_][a-z0-9_]*$/i.test(appLoginRole)) throw new Error("APP_DATABASE_LOGIN_ROLE must be a valid PostgreSQL role name.");
+    await client.query(`GRANT futurechange_runtime TO "${appLoginRole}"`);
   }
   console.log("Database migrations are up to date.");
 } finally {
