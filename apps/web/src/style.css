@@ -273,3 +273,6 @@ footer span,.application-card a { color:var(--fc-accent); }
 .assistant-composer { display:flex; gap:.5rem; align-items:stretch; }
 .assistant-composer textarea { flex:1; min-width:0; resize:vertical; }
 @media (max-width:600px) { .assistant-dock { right:.5rem; bottom:.5rem; width:calc(100vw - 1rem); max-height:55vh; } }
+
+.referral-panel { margin-top:1.25rem; }
+.referral-code { display:inline-block; padding:.65rem 1rem; border-radius:.65rem; letter-spacing:.18em; font-weight:800; background:rgba(100,150,230,.16); }
