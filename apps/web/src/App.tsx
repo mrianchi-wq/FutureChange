@@ -474,6 +474,8 @@ export default function App() {
     }
   }
 
+  if (window.location.pathname.startsWith("/p/")) return <PublicPortfolioPage slug={decodeURIComponent(window.location.pathname.slice(3))} />;
+
   return (
     <main className="shell">
       <nav className="nav">
