@@ -146,8 +146,12 @@ async function runTool(pool:Pool,userId:string,name:string,args:Record<string,un
       if(!title||!allowed.includes(itemType))return {error:"A valid portfolio title and entry type are required."};
       if(externalUrl&&!/^https?:\/\/[^\s]+$/i.test(externalUrl))return {error:"Portfolio links must use HTTP or HTTPS."};
       const privateSlug="private-"+userId.replace(/-/g,"");
-      await client.query("INSERT INTO applicant_portfolios(applicant_user_id,title,slug,visibility,status) VALUES($1,'My Portfolio',$2,'private','draft') ON CONFLICT(applicant_user_id) DO NOTHING",[userId,privateSlug]);
-      const p=await client.query("SELECT id FROM applicant_portfolios WHERE applicant_user_id=$1",[userId]);
+      let p=await client.query("SELECT id,visibility,status FROM applicant_portfolios WHERE applicant_user_id=$1",[userId]);
+      if(p.rowCount&&p.rows[0].visibility==="public"&&p.rows[0].status==="published")return {error:"Your portfolio is currently public. I will not add a new item to a public page without an explicit change to its visibility. Switch it to private first, then ask me to add the entry."};
+      if(!p.rowCount){
+        await client.query("INSERT INTO applicant_portfolios(applicant_user_id,title,slug,visibility,status) VALUES($1,'My Portfolio',$2,'private','draft') ON CONFLICT(applicant_user_id) DO NOTHING",[userId,privateSlug]);
+        p=await client.query("SELECT id,visibility,status FROM applicant_portfolios WHERE applicant_user_id=$1",[userId]);
+      }
       const item=await client.query("INSERT INTO applicant_portfolio_items(portfolio_id,applicant_user_id,title,item_type,description,external_url,display_order) VALUES($1,$2,$3,$4,$5,$6,COALESCE((SELECT max(display_order)+1 FROM applicant_portfolio_items WHERE portfolio_id=$1),0)) RETURNING id,title,item_type,description,external_url",[p.rows[0].id,userId,title,itemType,description,externalUrl||null]);
       return {saved:true,item:item.rows[0],visibility:"private",message:"Added this entry to your private portfolio. It has not been published."};
     }
