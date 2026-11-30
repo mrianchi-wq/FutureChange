@@ -5,6 +5,7 @@ import { registerAuthRoutes } from "./auth.js";
 import { registerTenantRoutes } from "./tenancy.js";
 import { registerJobApplicationRoutes } from "./job-applications.js";
 import { registerOwnerIdentityRoutes } from "./owner-identity.js";
+import { registerCsrfProtection } from "./csrf.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -29,6 +30,8 @@ await app.register(rateLimit, {
   global: false,
   hook: "preHandler"
 });
+
+await registerCsrfProtection(app);
 
 app.get("/health", async () => ({
   status: "ok",
