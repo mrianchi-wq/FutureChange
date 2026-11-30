@@ -1,0 +1,20 @@
+import { useEffect, useState } from "react";
+const API_BASE=import.meta.env.VITE_API_BASE_URL??"";
+type Reward={id:string;plan_code:string;reward_amount_paise:number;status:string;created_at:string;paid_at:string|null};
+type ReferralData={referralCode:string|null;activeSubscriber:boolean;referrals:Array<{referred_user_id:string;attributed_at:string;reward_status:string;reward_amount_paise:number|null;plan_code:string|null}>;rewards:Reward[]};
+let csrf:string|null=null;
+async function token():Promise<string>{if(csrf)return csrf;const r=await fetch(API_BASE+"/auth/csrf",{credentials:"include"});const d=await r.json().catch(()=>null);if(!r.ok||typeof d?.token!=="string")throw new Error("Secure request setup failed.");csrf=d.token;return d.token as string;}
+export default function ReferralPanel(){
+ const [data,setData]=useState<ReferralData|null>(null);const [code,setCode]=useState("");const [message,setMessage]=useState("");const [busy,setBusy]=useState(false);
+ async function load(){const r=await fetch(API_BASE+"/referrals/me",{credentials:"include"});const d=await r.json().catch(()=>null);if(!r.ok)throw new Error(d?.error??"Referral details unavailable.");setData(d);}
+ useEffect(()=>{load().catch(e=>setMessage(e instanceof Error?e.message:"Referral details unavailable."));},[]);
+ async function apply(){setBusy(true);try{const r=await fetch(API_BASE+"/referrals/attribute",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json","x-csrf-token":await token()},body:JSON.stringify({referralCode:code})});if(r.status===403)csrf=null;const d=await r.json().catch(()=>null);if(!r.ok)throw new Error(d?.error??"Could not apply referral code.");setCode("");setMessage("Referral code applied to your account.");}catch(e){setMessage(e instanceof Error?e.message:"Could not apply code.");}finally{setBusy(false);}}
+ function amount(paise:number){return new Intl.NumberFormat("en-IN",{style:"currency",currency:"INR",maximumFractionDigits:0}).format(paise/100);}
+ return <section className="security-tools referral-panel"><h2>Refer &amp; Earn</h2><p className="session-note">Direct referrals only. You must be an active paying subscriber when the referred customer completes a verified subscription purchase.</p>
+ {data?.activeSubscriber&&data.referralCode?<article className="session-item"><strong>Your referral code</strong><p className="referral-code">{data.referralCode}</p><button type="button" className="secondary" onClick={()=>navigator.clipboard?.writeText(data.referralCode??"")}>Copy referral code</button></article>:<p className="muted">Referral sharing becomes available after your subscription is verified as active.</p>}
+ <h3>Approved reward tiers</h3><ul><li>1 month: ₹100</li><li>3 months: ₹200</li><li>6 months: ₹300</li><li>12 months: ₹500</li></ul>
+ <h3>Have a referral code?</h3><label className="resume-field">Apply a direct referral code before your first subscription purchase<input value={code} onChange={e=>setCode(e.target.value.toUpperCase())} maxLength={16} /></label><button type="button" disabled={busy||code.trim().length<8} onClick={apply}>Apply referral code</button>
+ <h3>Your direct referrals</h3>{!data?.referrals.length?<p className="muted">No direct referrals recorded yet.</p>:data.referrals.map(item=><article className="session-item" key={item.referred_user_id}><p>Referral joined {new Date(item.attributed_at).toLocaleDateString()}</p><small>{item.reward_status.replace(/_/g," ")}</small>{item.reward_amount_paise!=null&&<p>{amount(item.reward_amount_paise)}</p>}</article>)}
+ <h3>Reward ledger</h3>{!data?.rewards.length?<p className="muted">No verified referral rewards yet.</p>:data.rewards.map(item=><article className="session-item" key={item.id}><strong>{amount(item.reward_amount_paise)}</strong><p>{item.plan_code.replace(/_/g," ")} · {item.status}</p><small>{new Date(item.created_at).toLocaleDateString()}</small></article>)}
+ <p className="session-note">Rewards are recorded only after a verified payment event and active-subscriber eligibility check. Payout processing is not connected yet.</p><p className="status-note" role="status">{message}</p></section>;
+}
