@@ -36,7 +36,7 @@ This document describes the current feature branch. It does not imply production
 ### Smart AI
 - Private conversation history.
 - OpenAI-compatible provider adapter configured only through server environment variables.
-- Read-only workspace tools: read own CV, read own portfolio, list own applications, search own matching jobs.
+- Read tools: read own CV, read own portfolio, list own applications and search own matching jobs.\n- Explicit-intent write tools can save a private CV draft, add a private portfolio entry, save job preferences or record an application the applicant says they already submitted. These tools cannot publish a portfolio or submit a job application.
 - The assistant must not claim a job was submitted unless an application record confirms it.
 - Provider must be configured before Smart AI can answer. The provider is not selected or configured in this repository.
 
@@ -81,7 +81,7 @@ Set these only in a private deployment environment, never in Git:
 - \`AI_API_KEY\` — secret API key.
 - \`AI_MODEL\` — provider model identifier.
 
-The current assistant tools are read-only. No production AI provider is selected by default.
+The assistant can read workspace data and perform only the listed private draft/record actions after an explicit user request. It cannot publish portfolios or submit applications. No production AI provider is selected by default.
 
 ## Current delivery boundary
 The feature branch is source code, not a deployed service. Before a usable live website or APK can be released, the project still needs a production database and API/web hosting, private environment configuration, storage for resume files, a verified payment integration, employer application credentials/consent where required, and an approved Android application ID and signing process.
