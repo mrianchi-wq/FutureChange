@@ -495,6 +495,7 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
     const accessToken = randomBytes(32).toString("base64url");
     const refreshToken = randomBytes(48).toString("base64url");
     const client = await pool.connect();
+    let discardClient = false;
     try {
       await client.query("BEGIN");
       const session = await client.query<{ id: string }>(
@@ -506,10 +507,10 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
       await client.query("INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'auth.mobile.login.succeeded', 'user', $1, 'success')", [account.id]);
       await client.query("COMMIT");
     } catch (error) {
-      try { await client.query("ROLLBACK"); } catch { /* original error is retained */ }
+      try { await client.query("ROLLBACK"); } catch { discardClient = true; }
       throw error;
     } finally {
-      client.release();
+      client.release(discardClient ? new Error("Mobile login rollback failed; discard connection.") : undefined);
     }
     return reply.send({
       accessToken, refreshToken, tokenType: "Bearer",
@@ -526,6 +527,7 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
     const client = await pool.connect();
     let response: { accessToken: string; refreshToken: string } | null = null;
     let denied = false;
+    let discardClient = false;
     try {
       await client.query("BEGIN");
       const found = await client.query<{ id: string; session_id: string; user_id: string; used_at: Date | null; revoked_at: Date | null; expires_at: Date; session_revoked_at: Date | null; session_expires_at: Date }>(
@@ -554,10 +556,10 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
       }
       await client.query("COMMIT");
     } catch (error) {
-      try { await client.query("ROLLBACK"); } catch { /* original error is retained */ }
+      try { await client.query("ROLLBACK"); } catch { discardClient = true; }
       throw error;
     } finally {
-      client.release();
+      client.release(discardClient ? new Error("Mobile refresh rollback failed; discard connection.") : undefined);
     }
     if (denied || !response) return reply.code(401).send({ error: "Mobile session is invalid. Sign in again." });
     return reply.send({ ...response, tokenType: "Bearer", expiresInSeconds: 900, refreshExpiresInSeconds: 2592000 });
