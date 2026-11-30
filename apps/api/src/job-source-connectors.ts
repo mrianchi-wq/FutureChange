@@ -93,8 +93,8 @@ export async function registerJobSourceRoutes(app: FastifyInstance, pool: Pool):
         for(const raw of jobs.slice(0,250)) {
           const job=mapJob(raw,config.provider,config.display_name); if(!job)continue;
           await client.query(
-            "INSERT INTO job_vacancies(source_key,external_job_id,title,employer_name,location,work_mode,employment_type,description,keywords,job_url,status,source_verified_at,published_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'{}','open',now(),$9) ON CONFLICT(source_key,external_job_id) DO UPDATE SET title=EXCLUDED.title,employer_name=EXCLUDED.employer_name,location=EXCLUDED.location,work_mode=EXCLUDED.work_mode,employment_type=EXCLUDED.employment_type,description=EXCLUDED.description,job_url=EXCLUDED.job_url,status='open',source_verified_at=now(),published_at=COALESCE(EXCLUDED.published_at,job_vacancies.published_at),updated_at=now()",
-            [config.source_key,job.externalId,job.title,job.employer,job.location,job.workMode,job.employmentType,job.description,job.publishedAt]
+            "INSERT INTO job_vacancies(source_key,external_job_id,title,employer_name,location,work_mode,employment_type,description,keywords,job_url,status,source_verified_at,published_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'{}',$9,'open',now(),$10) ON CONFLICT(source_key,external_job_id) DO UPDATE SET title=EXCLUDED.title,employer_name=EXCLUDED.employer_name,location=EXCLUDED.location,work_mode=EXCLUDED.work_mode,employment_type=EXCLUDED.employment_type,description=EXCLUDED.description,job_url=EXCLUDED.job_url,status='open',source_verified_at=now(),published_at=COALESCE(EXCLUDED.published_at,job_vacancies.published_at),updated_at=now()",
+            [config.source_key,job.externalId,job.title,job.employer,job.location,job.workMode,job.employmentType,job.description,job.url,job.publishedAt]
           );
           imported++;
         }
