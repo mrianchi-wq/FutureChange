@@ -33,7 +33,7 @@ export async function registerCsrfProtection(app: FastifyInstance): Promise<void
   app.get("/auth/csrf", async (_request, reply) => {
     const token = randomBytes(32).toString("base64url");
     const secure = process.env.NODE_ENV === "production" ? " Secure;" : "";
-    reply.header("Set-Cookie", `${COOKIE}=${encodeURIComponent(token)}; Path=/; SameSite=Strict;${secure} Max-Age=${TOKEN_TTL_SECONDS}`);
+    reply.header("Set-Cookie", `${COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict;${secure} Max-Age=${TOKEN_TTL_SECONDS}`);
     return reply.send({ token, expiresInSeconds: TOKEN_TTL_SECONDS });
   });
 
