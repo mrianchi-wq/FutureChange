@@ -106,6 +106,7 @@ export default function ApplicantAutomation() {
   const [manualLocation,setManualLocation]=useState("");
   const [manualUrl,setManualUrl]=useState("");
   const [manualStatuses,setManualStatuses]=useState<Record<string,string>>({});
+  const [eventsByApplication,setEventsByApplication]=useState<Record<string,Array<{id:string;event_type:string;from_status:string|null;to_status:string|null;details:Record<string,unknown>;occurred_at:string}>>>({});
 
   const refresh = useCallback(async () => {
     const [permissionResult, applicationResult, sourcesResult] = await Promise.all([
@@ -142,6 +143,14 @@ export default function ApplicantAutomation() {
       await refresh();setMessage("Application recorded as manually submitted. This does not mean FutureChange submitted it.");
     } catch(error) {setMessage(error instanceof Error?error.message:"Could not record application.");}
     finally {setBusy(false);}
+  }
+
+  async function loadApplicationEvents(applicationId:string) {
+    try {
+      const {response,data}=await request("/job-applications/"+applicationId+"/events");
+      if(!response.ok) throw new Error(data?.error??"Could not load application activity.");
+      setEventsByApplication(current=>({...current,[applicationId]:data.events??[]}));
+    } catch(error) {setMessage(error instanceof Error?error.message:"Could not load application activity.");}
   }
 
   async function updateManualStatus(applicationId:string) {
@@ -280,6 +289,8 @@ export default function ApplicantAutomation() {
             <p>{application.employer_name || "Employer not listed"} · {application.job_location || "Location not listed"}</p>
             <small>Updated {new Date(application.updated_at).toLocaleString()} · {application.submission_mode === "advance_permission" ? "AI advance permission" : "Manual"}</small>
             {application.job_url && <a href={application.job_url} target="_blank" rel="noreferrer">View job posting</a>}
+            <button type="button" className="secondary" onClick={()=>loadApplicationEvents(application.id)}>View activity history</button>
+            {eventsByApplication[application.id] && <div className="application-events">{eventsByApplication[application.id].map(event=><p key={event.id}><strong>{event.event_type.replace(/_/g," ")}</strong>{event.to_status && " · "+event.to_status.replace(/_/g," ")}<small>{new Date(event.occurred_at).toLocaleString()}</small></p>)}</div>}
             {application.submission_mode === "manual" && <div className="resume-actions"><select aria-label={"Update status for "+application.job_title} value={manualStatuses[application.id]??""} onChange={e=>setManualStatuses(current=>({...current,[application.id]:e.target.value}))}><option value="">Update your reported status…</option><option value="received">Application received</option><option value="under_review">Under review</option><option value="interview_requested">Interview requested</option><option value="assessment_requested">Assessment requested</option><option value="selected">Selected</option><option value="rejected">Rejected</option><option value="withdrawn">Withdrawn</option></select><button type="button" className="secondary" disabled={busy||!manualStatuses[application.id]} onClick={()=>updateManualStatus(application.id)}>Save status</button></div>}
           </article>
         ))}
