@@ -11,7 +11,7 @@ FutureChange is an AI Career & Recruitment Technology platform for individual ap
 - Applicant portfolio builder supports private drafts and explicit public publishing.
 - Approved Greenhouse and Lever public job-board source ingestion and deterministic job matching are implemented. Master Owner source approval is required.
 - Applicant application permissions, pause/revoke controls, manual application tracking, applicant-reported status history, and durable in-app notifications/preferences are implemented.
-- Smart AI conversation storage and read-only career workspace tools are implemented. A private AI provider must be configured before replies work.
+- Smart AI conversation storage, conversation switching and explicit-intent private draft/record tools are implemented. A private AI provider must be configured before replies work.
 - Direct referral attribution/reward ledger rules and organization/recruitment workspace foundations are implemented.
 - GitHub Actions runs TypeScript checks, API tests, web/API builds and ordered PostgreSQL migration tests.
 - A Capacitor Android wrapper configuration, installable web manifest and Android debug-APK workflow have been added. The Android application ID `com.futurechange.app` is provisional pending final owner confirmation.
@@ -42,12 +42,10 @@ Node.js 22+, npm 10+, Java 17 and Android SDK for Android builds. Docker is opti
 
 ## Local setup
 
-1. Copy `.env.example` to `.env` and review every value.
+1. Copy `.env.example` to `.env` and review every value. Change the local-only database password before use beyond a disposable development machine.
 2. Start the local full stack with `docker compose up --build`. The migration service applies unapplied SQL migrations in order; open `http://localhost:8080` for the web app and `http://localhost:4000/health` for the API.
 3. Stop the stack with `docker compose down` (use `docker compose down -v` only if you intentionally want to delete the local PostgreSQL volume).
-2. Install dependencies: `npm install`.
-3. Configure `DATABASE_URL` for the API and apply migrations 001–017 to a development database.
-4. Run web and API in development: `npm run dev`.
+4. For non-Docker development, install dependencies with `npm install`, configure `DATABASE_URL`, apply migrations 001–017 to a development database, then run `npm run dev`.
 5. Build the web app: `npm run build --workspace @futurechange/web`.
 6. Generate/sync the Android wrapper: `npm run android:prepare`, then `npm run android:sync`.
 
