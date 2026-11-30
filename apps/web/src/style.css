@@ -232,3 +232,6 @@ footer span,.application-card a { color:var(--fc-accent); }
 :root[data-mode="dark"] :where(button,a,input,select,textarea,[tabindex]):focus-visible {
   outline-color:color-mix(in srgb,var(--fc-accent) 78%,white);
 }
+
+.automation-form textarea{width:100%;min-width:0;padding:12px 13px;border:1px solid #ffffff35;border-radius:8px;background:#081225;color:#f4f6fb;font:inherit;line-height:1.6;resize:vertical}
+.automation-form textarea:focus{border-color:#d9b66d;outline:none;box-shadow:0 0 0 3px #d9b66d20}
