@@ -45,3 +45,7 @@ Do not put production credentials or real personal/recruitment data in this repo
 ## Approval boundaries
 
 Continue implementing already-approved product requirements on development branches. Separate owner approval remains required before changing the approved architecture or commercial model, selecting paid providers, provisioning cloud resources, applying migrations to persistent databases, processing real personal/payment data, merging protected branches, or deploying a production release.
+
+
+## Android build status
+The Capacitor Android preview build is now reproducible in GitHub Actions. It builds the shared React app, generates the Android wrapper, syncs the Android Keystore-backed secure-storage plugin, disables Android app-data backup, and uploads an installable debug APK. The API now includes mobile bearer login and rotating refresh-token endpoints. A signed release workflow is available but deliberately fails closed until the owner supplies the signing secrets directly in GitHub Actions and configures the production HTTPS API URL. No production host has been provisioned and no production deployment is claimed.
