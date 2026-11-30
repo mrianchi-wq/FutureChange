@@ -351,3 +351,8 @@ footer span,.application-card a { color:var(--fc-accent); }
   .assistant-conversation-tools select { font-size:.85rem; }
   .assistant-conversation-tools button { padding:.55rem .7rem; }
 }
+
+
+.backend-setup-warning { margin:12px auto 18px; max-width:980px; padding:13px 16px; border:1px solid rgba(217,160,70,.55); border-radius:12px; background:rgba(217,160,70,.12); color:var(--fc-text); }
+.backend-setup-warning strong { display:block; margin-bottom:4px; }
+.backend-setup-warning p { margin:0; color:var(--fc-muted); font-size:.9rem; line-height:1.45; }
