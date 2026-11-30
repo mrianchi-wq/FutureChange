@@ -106,6 +106,14 @@ async function nativeFetch(path: string, init: RequestInit = {}): Promise<Respon
       const { ownerActionToken: _grant, ...safeData } = data;
       return new Response(JSON.stringify(safeData), { status: response.status, headers: { "Content-Type": "application/json" } });
     }
+  } else if (path === "/auth/owner/password/change" && response.ok) {
+    const data = await response.clone().json().catch(() => null);
+    if (typeof data?.accessToken === "string" && typeof data?.refreshToken === "string") {
+      await saveTokens(data);
+      await SecureStoragePlugin.remove({ key: OWNER_GRANT_KEY }).catch(() => undefined);
+      const { accessToken: _access, refreshToken: _refresh, ...safeData } = data;
+      return new Response(JSON.stringify(safeData), { status: response.status, headers: { "Content-Type": "application/json" } });
+    }
   } else if (init.method && !["GET", "HEAD"].includes(init.method.toUpperCase())) {
     await SecureStoragePlugin.remove({ key: OWNER_GRANT_KEY }).catch(() => undefined);
   }
