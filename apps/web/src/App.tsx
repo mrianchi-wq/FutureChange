@@ -54,6 +54,14 @@ export default function App() {
   const [identityPurpose, setIdentityPurpose] = useState<"email_change" | "phone_change" | null>(null);
   const [identityRecoveryCodes, setIdentityRecoveryCodes] = useState<string[]>([]);
   const [identityRecoveryPassword, setIdentityRecoveryPassword] = useState("");
+  const [lostIdentityEmail, setLostIdentityEmail] = useState("");
+  const [lostIdentityPassword, setLostIdentityPassword] = useState("");
+  const [lostIdentityCode, setLostIdentityCode] = useState("");
+  const [lostIdentityChannel, setLostIdentityChannel] = useState<"email" | "sms">("email");
+  const [lostIdentityNewValue, setLostIdentityNewValue] = useState("");
+  const [lostIdentityOtp, setLostIdentityOtp] = useState("");
+  const [lostIdentityPending, setLostIdentityPending] = useState(false);
+
 
 
   useEffect(() => {
@@ -359,6 +367,45 @@ export default function App() {
     } finally { setBusy(false); }
   }
 
+  async function requestLostIdentityRecovery(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      const { response, data } = await apiRequest("/auth/owner/identity/recover/request", {
+        currentEmail: lostIdentityEmail,
+        currentPassword: lostIdentityPassword,
+        recoveryCode: lostIdentityCode,
+        channel: lostIdentityChannel,
+        newValue: lostIdentityNewValue
+      });
+      setLostIdentityPassword("");
+      setLostIdentityCode("");
+      if (!response.ok) throw new Error(data?.error ?? "Identity recovery could not be started.");
+      setLostIdentityPending(true);
+      setMessage("A verification code was sent to the replacement contact. Existing identity remains unchanged until confirmation.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Identity recovery could not be started.");
+    } finally { setBusy(false); }
+  }
+
+  async function confirmLostIdentityRecovery(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      const { response, data } = await apiRequest("/auth/owner/identity/recover/confirm", {
+        currentEmail: lostIdentityEmail,
+        code: lostIdentityOtp,
+        channel: lostIdentityChannel
+      });
+      if (!response.ok) throw new Error(data?.error ?? "Identity recovery could not be completed.");
+      setLostIdentityOtp("");
+      setLostIdentityPending(false);
+      setMessage("Verified contact restored. All previous sessions were revoked; sign in using the updated email identity.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Identity recovery could not be completed.");
+    } finally { setBusy(false); }
+  }
+
   async function signOut() {
     setBusy(true);
     try { await apiRequest("/auth/logout", {}); } finally {
@@ -433,6 +480,28 @@ export default function App() {
               <input id="recovery-owner-confirm-password" type="password" autoComplete="new-password" minLength={12} maxLength={128} required value={recoveryConfirmPassword} onChange={e => setRecoveryConfirmPassword(e.target.value)} />
               <button type="submit" disabled={busy}>Recover Master Owner Password</button>
             </form>
+            <h3>Recover a lost verified contact</h3>
+            <p className="session-note">Requires an offline identity recovery code generated earlier, your Owner password, and access to the replacement email or phone. No old contact is silently overwritten.</p>
+            <form className="security-form" onSubmit={requestLostIdentityRecovery}>
+              <label htmlFor="lost-owner-email">Current registered Owner email (account identifier)</label>
+              <input id="lost-owner-email" type="email" required value={lostIdentityEmail} onChange={e => setLostIdentityEmail(e.target.value)} />
+              <label htmlFor="lost-owner-password">Master Owner password</label>
+              <input id="lost-owner-password" type="password" minLength={12} maxLength={128} required value={lostIdentityPassword} onChange={e => setLostIdentityPassword(e.target.value)} />
+              <label htmlFor="lost-owner-recovery-code">Offline identity recovery code</label>
+              <input id="lost-owner-recovery-code" type="password" minLength={48} maxLength={48} pattern="[a-f0-9]{48}" required value={lostIdentityCode} onChange={e => setLostIdentityCode(e.target.value)} />
+              <label htmlFor="lost-owner-channel">Contact to recover</label>
+              <select id="lost-owner-channel" value={lostIdentityChannel} onChange={e => setLostIdentityChannel(e.target.value as "email" | "sms")}>
+                <option value="email">Email address</option><option value="sms">Phone number</option>
+              </select>
+              <label htmlFor="lost-owner-new-contact">Replacement contact</label>
+              <input id="lost-owner-new-contact" required value={lostIdentityNewValue} onChange={e => setLostIdentityNewValue(e.target.value)} />
+              <button type="submit" disabled={busy}>Verify replacement contact</button>
+            </form>
+            {lostIdentityPending && <form className="security-form" onSubmit={confirmLostIdentityRecovery}>
+              <label htmlFor="lost-owner-otp">Six-digit code sent to replacement contact</label>
+              <input id="lost-owner-otp" inputMode="numeric" pattern="[0-9]{6}" minLength={6} maxLength={6} required value={lostIdentityOtp} onChange={e => setLostIdentityOtp(e.target.value)} />
+              <button type="submit" disabled={busy}>Confirm contact recovery</button>
+            </form>}
           </section>}
           </>
         ) : (
