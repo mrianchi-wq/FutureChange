@@ -25,7 +25,7 @@ test("referral code is not issued to a non-subscriber",async()=>{
 });
 test("unknown referral code cannot be attributed",async()=>{
  const f=fixture();const app=await createApp(f.pool);
- try{const r=await app.inject({method:"POST",url:"/referrals/attribute",headers:{cookie:"fc_session=valid-session"},payload:{referralCode:"NOTREAL1"}});assert.equal(r.statusCode,409);assert.match(r.json().error,/not found/);}
+ try{const r=await app.inject({method:"POST",url:"/referrals/attribute",headers:{cookie:"fc_session=valid-session"},payload:{referralCode:"NOTREAL1"}});assert.equal(r.statusCode,409,JSON.stringify(r.json()));assert.match(r.json().error,/not found/);}
  finally{await app.close();}
 });
 test("verified purchase reward is idempotent and uses approved direct-referral tier",async()=>{
