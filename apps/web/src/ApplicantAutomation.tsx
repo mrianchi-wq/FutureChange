@@ -114,7 +114,6 @@ export default function ApplicantAutomation() {
     setPermissions(nextPermissions);
     const nextSources = (sourcesResult.data?.sources ?? []) as JobSource[];
     setAvailableSources(nextSources);
-    if (!sources.trim() && nextSources.length) setSources(nextSources.map(source => source.source_key).join(", "));
     setApplications((applicationResult.data?.applications ?? []) as Application[]);
     if (nextPermissions.some(permission => permission.status === "active")) {
       const matchResult = await request("/job-applications/matches");
