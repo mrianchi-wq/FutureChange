@@ -60,6 +60,15 @@ export async function registerResumeRoutes(app: FastifyInstance, pool: Pool): Pr
     return reply.send({ profile: profile ?? { profile_name: "My Resume", profile_data: emptyResume, version: 0 } });
   });
 
+  app.get("/resume/versions", async (request, reply) => {
+    const user = await loadSession(pool, request);
+    if (!user) return reply.code(401).send({ error: "Authentication required." });
+    const versions = await withUserTransaction(pool, user.id, async client => {
+      const result = await client.query("SELECT id, version, profile_name, created_at FROM applicant_resume_profile_versions WHERE applicant_user_id = $1 ORDER BY version DESC LIMIT 50", [user.id]);
+      return result.rows;
+    });
+    return reply.send({ versions });
+  });
   app.put<{ Body: { profileName?: string; profileData?: unknown } }>("/resume/profile", {
     config: { rateLimit: { max: 20, timeWindow: "1 minute" } },
     schema: {
@@ -91,7 +100,9 @@ export async function registerResumeRoutes(app: FastifyInstance, pool: Pool): Pr
          RETURNING id, profile_name, profile_data, version, created_at, updated_at`,
         [user.id, cleanText(request.body.profileName ?? "My Resume", 120) || "My Resume", JSON.stringify(profileData)]
       );
-      return result.rows[0];
+      const saved = result.rows[0];
+      await client.query("INSERT INTO applicant_resume_profile_versions (profile_id, applicant_user_id, version, profile_name, profile_data) VALUES ($1, $2, $3, $4, $5::jsonb) ON CONFLICT (profile_id, version) DO NOTHING", [saved.id, user.id, saved.version, saved.profile_name, JSON.stringify(saved.profile_data)]);
+      return saved;
     });
     return reply.send({ profile, saved: true });
   });
