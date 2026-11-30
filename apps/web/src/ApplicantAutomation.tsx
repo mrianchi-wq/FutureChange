@@ -20,6 +20,8 @@ type JobMatch = {
   matchReasons: string[];
 };
 
+type JobSource = { source_key: string; display_name: string; source_type: string };
+
 type Application = {
   id: string;
   job_title: string;
@@ -56,17 +58,24 @@ type Permission = {
   revoked_at?: string | null;
 };
 
+let csrfToken: string | null = null;
 async function request(path: string, method = "GET", body?: unknown) {
-  const response = await fetch(`${API_BASE}${path}`, {
-    method,
-    credentials: "include",
-    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body)
-  });
+  const headers: Record<string,string> = {};
+  if (body !== undefined) {
+    if (!csrfToken) {
+      const tokenResponse = await fetch(`${API_BASE}/auth/csrf`, { credentials: "include" });
+      const tokenData = await tokenResponse.json().catch(() => null);
+      if (!tokenResponse.ok || typeof tokenData?.token !== "string") throw new Error("Secure request setup failed.");
+      csrfToken = tokenData.token;
+    }
+    headers["Content-Type"] = "application/json";
+    headers["x-csrf-token"] = csrfToken;
+  }
+  const response = await fetch(`${API_BASE}${path}`, { method, credentials: "include", headers: body === undefined ? undefined : headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  if (response.status === 403 && body !== undefined) csrfToken = null;
   const data = response.status === 204 ? null : await response.json().catch(() => null);
   return { response, data };
 }
-
 function splitList(value: string) {
   return value.split(",").map(item => item.trim()).filter(Boolean);
 }
@@ -75,10 +84,11 @@ export default function ApplicantAutomation() {
   const [permissions, setPermissions] = useState<Permission[]>([]);
   const [applications, setApplications] = useState<Application[]>([]);
   const [matches, setMatches] = useState<JobMatch[]>([]);
+  const [availableSources, setAvailableSources] = useState<JobSource[]>([]);
   const [jobTitles, setJobTitles] = useState("");
   const [keywords, setKeywords] = useState("");
   const [locations, setLocations] = useState("");
-  const [sources, setSources] = useState("partner-board");
+  const [sources, setSources] = useState("");
   const [workModes, setWorkModes] = useState<string[]>(["remote", "hybrid", "on_site"]);
   const [employmentTypes, setEmploymentTypes] = useState("full-time");
   const [excludedEmployers, setExcludedEmployers] = useState("");
@@ -93,14 +103,18 @@ export default function ApplicantAutomation() {
   const [message, setMessage] = useState("Configure your job preferences before enabling automatic applications.");
 
   const refresh = useCallback(async () => {
-    const [permissionResult, applicationResult] = await Promise.all([
+    const [permissionResult, applicationResult, sourcesResult] = await Promise.all([
       request("/job-applications/automation-permissions"),
-      request("/job-applications")
+      request("/job-applications"),
+      request("/job-applications/sources")
     ]);
     if (!permissionResult.response.ok) throw new Error(permissionResult.data?.error ?? "Could not load automation permissions.");
     if (!applicationResult.response.ok) throw new Error(applicationResult.data?.error ?? "Could not load application history.");
     const nextPermissions = (permissionResult.data?.permissions ?? []) as Permission[];
     setPermissions(nextPermissions);
+    const nextSources = (sourcesResult.data?.sources ?? []) as JobSource[];
+    setAvailableSources(nextSources);
+    if (!sources.trim() && nextSources.length) setSources(nextSources.map(source => source.source_key).join(", "));
     setApplications((applicationResult.data?.applications ?? []) as Application[]);
     if (nextPermissions.some(permission => permission.status === "active")) {
       const matchResult = await request("/job-applications/matches");
@@ -167,7 +181,7 @@ export default function ApplicantAutomation() {
       if (!response.ok) throw new Error(data?.error ?? "Could not enable automation.");
       setConsent(false);
       await refresh();
-      setMessage("Advance permission saved. Automatic submissions are not active yet; the job-matching and submission services are still being developed.");
+      setMessage("Your authorization is saved. Approved-source job matching is available; automatic submissions remain disabled until the submission worker is connected.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not save permission.");
     } finally {
@@ -203,7 +217,7 @@ export default function ApplicantAutomation() {
       </div>
 
       <div className="automation-notice">
-        <strong>Development preview:</strong> This screen records your authorization only. Job matching, application submission, and employer-status notifications are not live yet.
+        <strong>Development preview:</strong> Matching works with vacancies imported from approved job sources. Automatic application submission and employer-response tracking are not active yet.
       </div>
 
       <div className="job-match-results">
@@ -283,8 +297,8 @@ export default function ApplicantAutomation() {
           <input value={employmentTypes} onChange={event => setEmploymentTypes(event.target.value)} placeholder="full-time, contract" />
           <label>Employers to exclude (comma-separated)</label>
           <input value={excludedEmployers} onChange={event => setExcludedEmployers(event.target.value)} placeholder="Optional" />
-          <label>Approved job-source identifiers</label>
-          <input value={sources} onChange={event => setSources(event.target.value)} placeholder="partner-board" required />
+          <label>Approved job sources</label>
+          {availableSources.length ? <div className="choice-row">{availableSources.map(source => <label className="check-choice" key={source.source_key}><input type="checkbox" checked={splitList(sources).includes(source.source_key)} onChange={event => setSources(current => event.target.checked ? [...splitList(current), source.source_key].join(", ") : splitList(current).filter(key => key !== source.source_key).join(", "))} /> {source.display_name}</label>)}</div> : <p className="muted">No approved job sources are available yet. The Master Owner must add a supported source and review its terms first.</p>}
           <label>CV / career profile version to use</label>
           <input value={profileVersion} onChange={event => setProfileVersion(event.target.value)} placeholder="profile-v1" required />
           <div className="form-grid">
