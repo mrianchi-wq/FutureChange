@@ -12,7 +12,7 @@ This document describes the current feature branch. It does not imply production
 - Deterministic CV completeness and job-description keyword comparison. This is not a guaranteed ATS score or hiring prediction.
 
 ### Portfolio
-- Applicant-owned portfolio profile and entries.
+- Applicant-owned portfolio profile and entries with add, edit and remove controls.
 - Private by default.
 - Explicit public visibility and publish state.
 - Public share page at \`/p/{slug}\`. Only published public portfolios are returned by the public API.
