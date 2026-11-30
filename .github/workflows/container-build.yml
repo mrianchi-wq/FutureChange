@@ -44,7 +44,7 @@ jobs:
       - name: Report dependency security advisories
         run: |
           npm install
-          npm audit --json > npm-audit.json || true
+          npm audit --audit-level=high --json > npm-audit.json
           node -e 'const a=require("./npm-audit.json"); for (const [name,v] of Object.entries(a.vulnerabilities ?? {})) console.log(name + " | " + v.severity + " | fixAvailable=" + JSON.stringify(v.fixAvailable));'
       - name: Build API, migration and web images
         run: docker compose build
