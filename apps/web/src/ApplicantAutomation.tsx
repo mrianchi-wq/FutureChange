@@ -1,6 +1,6 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
+import { apiFetch } from "./api-client";
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
 const CONSENT_VERSION = "advance-application-v1";
 
 type JobMatch = {
@@ -57,7 +57,7 @@ type Permission = {
 };
 
 async function request(path: string, method = "GET", body?: unknown) {
-  const response = await fetch(`${API_BASE}${path}`, {
+  const response = await apiFetch(path, {
     method,
     credentials: "include",
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
