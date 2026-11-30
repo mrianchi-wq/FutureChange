@@ -28,6 +28,10 @@ on:
       - "package.json"
       - ".github/workflows/container-build.yml"
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
