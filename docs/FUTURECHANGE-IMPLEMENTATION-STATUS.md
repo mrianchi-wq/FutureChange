@@ -70,6 +70,8 @@ Apply in order after migrations 001–009:
 - \`013_applicant_notifications.sql\`
 - \`014_assistant_conversations.sql\`
 - \`015_referral_rewards.sql\`
+- \\`016_organization_recruitment.sql\\`
+- \\`017_applicant_job_preferences.sql\\`
 
 The GitHub Actions workflow applies the full migration sequence to a disposable PostgreSQL database.
 
