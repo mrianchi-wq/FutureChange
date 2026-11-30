@@ -26,11 +26,13 @@ export default function ResumeBuilder() {
   const [resume, setResume] = useState<Resume>(empty);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("Your CV is private to your account.");
+  const [versions, setVersions] = useState<Array<{id:string;version:number;profile_name:string;created_at:string}>>([]);
   useEffect(() => {
     request("/resume/profile").then(({response,data}) => {
       if (!response.ok) throw new Error(data?.error ?? "Could not load your resume.");
       setResume({ ...empty, ...(data?.profile?.profile_data ?? {}) });
     }).catch(error => setMessage(error instanceof Error ? error.message : "Could not load resume."));
+    request("/resume/versions").then(({response,data}) => { if (response.ok) setVersions(data?.versions ?? []); }).catch(() => undefined);
   }, []);
   function update<K extends keyof Resume>(key: K, value: Resume[K]) { setResume(current => ({ ...current, [key]: value })); }
   async function save() {
@@ -39,6 +41,8 @@ export default function ResumeBuilder() {
       const {response,data} = await request("/resume/profile", "PUT", { profileName: "My Resume", profileData: resume });
       if (!response.ok) throw new Error(data?.error ?? "Resume could not be saved.");
       setMessage(`Resume saved · version ${data.profile.version}`);
+      const history = await request("/resume/versions");
+      if (history.response.ok) setVersions(history.data?.versions ?? []);
     } catch(error) { setMessage(error instanceof Error ? error.message : "Resume could not be saved."); }
     finally { setBusy(false); }
   }
@@ -77,6 +81,7 @@ export default function ResumeBuilder() {
     </article>)}
     <button type="button" className="secondary" onClick={addCertification}>+ Add certification</button>
     <div className="resume-actions"><button type="button" onClick={save} disabled={busy || !resume.fullName.trim()}>{busy ? "Saving…" : "Save CV / Resume"}</button><button type="button" className="secondary" onClick={()=>window.print()}>Print / Save as PDF</button></div>
+    {versions.length > 0 && <section><h3>Saved versions</h3><ul>{versions.map(item => <li key={item.id}>Version {item.version} · {new Date(item.created_at).toLocaleString()}</li>)}</ul></section>}
     <p className="status-note" role="status">{message}</p>
   </section>;
 }
