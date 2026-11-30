@@ -209,10 +209,11 @@ export async function registerAssistantRoutes(app:FastifyInstance,pool:Pool):Pro
     schema:{body:{type:"object",additionalProperties:false,required:["message"],properties:{message:{type:"string",minLength:1,maxLength:6000},conversationId:{type:"string",format:"uuid"}}}}
   },async(request,reply)=>{
     const user=await loadSession(pool,request);if(!user)return reply.code(401).send({error:"Authentication required."});
-    const geminiKey=process.env.GEMINI_API_KEY;
-    const base=(process.env.AI_API_BASE_URL??(geminiKey?"https://generativelanguage.googleapis.com/v1beta/openai":"")).replace(/\/+$/,"");
-    const key=process.env.AI_API_KEY??geminiKey;
-    const model=process.env.AI_MODEL??process.env.GEMINI_MODEL;
+    const geminiKey=(process.env.GEMINI_API_KEY??"").trim();
+    const configuredBase=(process.env.AI_API_BASE_URL??"").trim();
+    const base=(configuredBase||(geminiKey?"https://generativelanguage.googleapis.com/v1beta/openai":"")).replace(/\/+$/,"");
+    const key=(process.env.AI_API_KEY??"").trim()||geminiKey;
+    const model=(process.env.AI_MODEL??"").trim()||(process.env.GEMINI_MODEL??"").trim();
     if(!base||!key||!model)return reply.code(503).send({error:"Smart AI provider is not configured yet. Set AI_API_BASE_URL (or use GEMINI_API_KEY), AI_API_KEY/GEMINI_API_KEY and AI_MODEL/GEMINI_MODEL in the server environment."});
     let parsedBase:URL;
     try{parsedBase=new URL(base);}catch{return reply.code(503).send({error:"Smart AI provider URL is invalid."});}
