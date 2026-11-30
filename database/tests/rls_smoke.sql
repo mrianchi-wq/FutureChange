@@ -30,6 +30,13 @@ INSERT INTO data_access_grants (id,individual_user_id,organization_id,resource_t
 VALUES ('80000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001','resume_profile','40000000-0000-4000-8000-000000000001','RLS smoke test')
 ON CONFLICT (id) DO UPDATE SET revoked_at=NULL,expires_at=NULL;
 
+INSERT INTO referral_codes (applicant_user_id,referral_code,status)
+VALUES ('10000000-0000-4000-8000-000000000002','RLSREFERRAL1','active')
+ON CONFLICT (applicant_user_id) DO UPDATE SET referral_code=EXCLUDED.referral_code,status='active';
+INSERT INTO referral_attributions (referred_user_id,referrer_user_id,referral_code)
+VALUES ('10000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002','RLSREFERRAL1')
+ON CONFLICT (referred_user_id) DO UPDATE SET referrer_user_id=EXCLUDED.referrer_user_id,referral_code=EXCLUDED.referral_code;
+
 INSERT INTO applicant_portfolios (id,applicant_user_id,title,slug,introduction,visibility,status,published_at)
 VALUES
   ('50000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','Private RLS Portfolio','rls-private-a','Private portfolio','private','draft',NULL),
@@ -63,6 +70,11 @@ BEGIN
   IF (SELECT count(*) FROM agency_candidates) <> 0 THEN
     RAISE EXCEPTION 'Non-member applicant can see agency candidate records.';
   END IF;
+  INSERT INTO applicant_notifications (applicant_user_id,category,title,message,payload)
+  VALUES ('10000000-0000-4000-8000-000000000002','referral','New referral','An applicant used your referral code.','{}'::jsonb);
+  IF (SELECT count(*) FROM applicant_notifications) <> 0 THEN
+    RAISE EXCEPTION 'Applicant A can see another applicant notification.';
+  END IF;
 END
 $$;
 
@@ -77,6 +89,9 @@ BEGIN
   END IF;
   IF (SELECT count(*) FROM applicant_portfolios) <> 1 THEN
     RAISE EXCEPTION 'Agency member should only see the public portfolio.';
+  END IF;
+  IF (SELECT count(*) FROM applicant_notifications WHERE category='referral') <> 1 THEN
+    RAISE EXCEPTION 'Referrer cannot see a referral notification created by the verified referred user.';
   END IF;
 END
 $$;
@@ -93,6 +108,13 @@ BEGIN
   IF (SELECT count(*) FROM applicant_portfolios) <> 1 THEN
     RAISE EXCEPTION 'Unrelated user should only see the published public portfolio.';
   END IF;
+  BEGIN
+    INSERT INTO applicant_notifications (applicant_user_id,category,title,message,payload)
+    VALUES ('10000000-0000-4000-8000-000000000002','referral','Fake referral','Unrelated user must not notify this account.','{}'::jsonb);
+    RAISE EXCEPTION 'Unrelated user was able to create a referral notification for another applicant.';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
 END
 $$;
 
