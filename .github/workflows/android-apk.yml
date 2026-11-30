@@ -1,0 +1,52 @@
+name: FutureChange Android preview APK
+
+on:
+  push:
+    branches:
+      - stage-2.1-security-hardening
+    paths:
+      - "apps/web/**"
+      - ".github/workflows/android-apk.yml"
+      - "package.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-android-preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install dependencies
+        run: npm install
+      - name: Build shared React application
+        run: npm run build --workspace @futurechange/web
+      - name: Generate Android wrapper
+        working-directory: apps/web
+        run: npx cap add android
+      - name: Synchronize web assets and native plugins
+        working-directory: apps/web
+        run: npx cap sync android
+      - name: Assemble Android debug APK
+        working-directory: apps/web/android
+        run: ./gradlew --no-daemon assembleDebug
+      - name: Upload installable debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: futurechange-android-debug-${{ github.sha }}
+          path: apps/web/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
