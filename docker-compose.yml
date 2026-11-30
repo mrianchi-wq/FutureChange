@@ -9,6 +9,7 @@ services:
       - "5432:5432"
     volumes:
       - futurechange_pgdata:/var/lib/postgresql/data
+      - ./database:/migrations:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U futurechange -d futurechange"]
       interval: 5s
