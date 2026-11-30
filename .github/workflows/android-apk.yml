@@ -66,6 +66,16 @@ jobs:
       - name: Assemble Android debug APK
         working-directory: apps/web/android
         run: ./gradlew --no-daemon assembleDebug
+      - name: Verify debug APK signature and package
+        working-directory: apps/web/android
+        run: |
+          set -euo pipefail
+          BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          "$BUILD_TOOLS/apksigner" verify --verbose "$APK"
+          "$BUILD_TOOLS/zipalign" -c -v 4 "$APK"
+          "$BUILD_TOOLS/aapt" dump badging "$APK" | grep -F "name='com.futurechange.app'"
+          sha256sum "$APK" > "$APK.sha256"
       - name: Upload web production build
         uses: actions/upload-artifact@v4
         with:
@@ -77,7 +87,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: futurechange-android-debug-${{ github.sha }}
-          path: apps/web/android/app/build/outputs/apk/debug/app-debug.apk
+          path: |
+            apps/web/android/app/build/outputs/apk/debug/app-debug.apk
+            apps/web/android/app/build/outputs/apk/debug/app-debug.apk.sha256
           if-no-files-found: error
           retention-days: 14
 
