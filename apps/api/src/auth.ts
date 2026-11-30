@@ -738,6 +738,7 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
       if (!sessionToken) return reply.code(401).send({ error: "Authentication required." });
       const grantToken = randomBytes(32).toString("base64url");
       const grantClient = await pool.connect();
+      let discardGrantClient = false;
       try {
         await grantClient.query("BEGIN");
         await grantClient.query(
@@ -762,10 +763,10 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
         );
         await grantClient.query("COMMIT");
       } catch (error) {
-        try { await grantClient.query("ROLLBACK"); } catch { /* preserve original error */ }
+        try { await grantClient.query("ROLLBACK"); } catch { discardGrantClient = true; }
         throw error;
       } finally {
-        grantClient.release();
+        grantClient.release(discardGrantClient ? new Error("Owner PIN grant rollback failed; discard connection.") : undefined);
       }
       if (request.headers.authorization?.startsWith("Bearer ")) {
         return reply.send({
@@ -1203,6 +1204,7 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
         type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1
       });
       const client = await pool.connect();
+      let discardClient = false;
       try {
         await client.query("BEGIN");
         const changed = await client.query(
@@ -1246,10 +1248,10 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
         );
         await client.query("COMMIT");
       } catch (error) {
-        try { await client.query("ROLLBACK"); } catch { /* preserve original error */ }
+        try { await client.query("ROLLBACK"); } catch { discardClient = true; }
         throw error;
       } finally {
-        client.release();
+        client.release(discardClient ? new Error("Owner password rollback failed; discard connection.") : undefined);
       }
       clearOwnerActionCookie(reply);
       if (isMobileSession && replacementAccessToken) {
