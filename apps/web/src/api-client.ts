@@ -4,6 +4,7 @@ import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
 const ACCESS_KEY = "fc_mobile_access";
 const REFRESH_KEY = "fc_mobile_refresh";
+const OWNER_GRANT_KEY = "fc_mobile_owner_grant";
 
 type Tokens = { accessToken: string; refreshToken: string };
 let accessTokenMemory: string | null = null;
@@ -31,7 +32,8 @@ async function clearTokens(): Promise<void> {
   accessTokenMemory = null;
   await Promise.all([
     SecureStoragePlugin.remove({ key: ACCESS_KEY }).catch(() => undefined),
-    SecureStoragePlugin.remove({ key: REFRESH_KEY }).catch(() => undefined)
+    SecureStoragePlugin.remove({ key: REFRESH_KEY }).catch(() => undefined),
+    SecureStoragePlugin.remove({ key: OWNER_GRANT_KEY }).catch(() => undefined)
   ]);
 }
 
@@ -80,15 +82,32 @@ async function nativeFetch(path: string, init: RequestInit = {}): Promise<Respon
   }
 
   let token = accessTokenMemory ?? await secureGet(ACCESS_KEY);
-  const perform = (bearer: string | null) => fetch(url, {
-    ...init,
-    credentials: "omit",
-    headers: { ...(init.headers as Record<string, string> | undefined), ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}) }
-  });
+  const perform = async (bearer: string | null) => {
+    const ownerGrant = await secureGet(OWNER_GRANT_KEY);
+    return fetch(url, {
+      ...init,
+      credentials: "omit",
+      headers: {
+        ...(init.headers as Record<string, string> | undefined),
+        ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
+        ...(ownerGrant ? { "X-Owner-Action-Token": ownerGrant } : {})
+      }
+    });
+  };
   let response = await perform(token);
   if (response.status === 401 && await refreshTokens()) {
     token = accessTokenMemory;
     response = await perform(token);
+  }
+  if (path === "/auth/owner/security-pin/verify" && response.ok) {
+    const data = await response.clone().json().catch(() => null);
+    if (typeof data?.ownerActionToken === "string") {
+      await SecureStoragePlugin.set({ key: OWNER_GRANT_KEY, value: data.ownerActionToken });
+      const { ownerActionToken: _grant, ...safeData } = data;
+      return new Response(JSON.stringify(safeData), { status: response.status, headers: { "Content-Type": "application/json" } });
+    }
+  } else if (init.method && !["GET", "HEAD"].includes(init.method.toUpperCase())) {
+    await SecureStoragePlugin.remove({ key: OWNER_GRANT_KEY }).catch(() => undefined);
   }
   return response;
 }
