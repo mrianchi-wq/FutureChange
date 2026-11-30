@@ -11,14 +11,82 @@ type ChatMessage = { role: "system" | "user" | "assistant" | "tool"; content: st
 type ProviderToolCall = { id: string; function: { name: string; arguments: string } };
 type ProviderResponse = { choices?: Array<{ message?: { content?: string | null; tool_calls?: ProviderToolCall[] } }> };
 const tools = [
-  {type:"function",function:{name:"get_resume_profile",description:"Read the signed-in user's own saved CV/resume.",parameters:{type:"object",properties:{},additionalProperties:false}}},
-  {type:"function",function:{name:"get_portfolio",description:"Read the signed-in user's own portfolio, including private entries.",parameters:{type:"object",properties:{},additionalProperties:false}}},
-  {type:"function",function:{name:"list_applications",description:"Read the signed-in user's recent job application history and current statuses.",parameters:{type:"object",properties:{},additionalProperties:false}}},
-  {type:"function",function:{name:"search_matching_jobs",description:"Search approved job feeds using the signed-in user's saved job preferences.",parameters:{type:"object",properties:{},additionalProperties:false}}},
-  {type:"function",function:{name:"save_resume_draft",description:"Only when the user explicitly asks you to create, edit, improve or save their CV/resume, save a truthful draft to their private CV profile. Never invent work history, qualifications or skills.",parameters:{type:"object",additionalProperties:false,properties:{fullName:{type:"string"},email:{type:"string"},phone:{type:"string"},location:{type:"string"},headline:{type:"string"},summary:{type:"string"},skills:{type:"array",items:{type:"string"}},experience:{type:"array",items:{type:"object",properties:{role:{type:"string"},employer:{type:"string"},location:{type:"string"},startDate:{type:"string"},endDate:{type:"string"},details:{type:"string"}},additionalProperties:false}},education:{type:"array",items:{type:"object",properties:{qualification:{type:"string"},institution:{type:"string"},year:{type:"string"},details:{type:"string"}},additionalProperties:false}},certifications:{type:"array",items:{type:"object",properties:{name:{type:"string"},issuer:{type:"string"},year:{type:"string"}},additionalProperties:false}}}}},
-  {type:"function",function:{name:"add_portfolio_entry",description:"Only when the user explicitly asks you to add or save an item in their portfolio, add it as a private portfolio entry. Do not publish the portfolio.",parameters:{type:"object",required:["title","itemType"],additionalProperties:false,properties:{title:{type:"string"},itemType:{type:"string",enum:["project","experience","certificate","education","link","achievement"]},description:{type:"string"},externalUrl:{type:"string"}}}}},
-  {type:"function",function:{name:"save_job_preferences",description:"Only when the user explicitly asks you to save or change their job search preferences, save their requested filters. This does not authorize job applications.",parameters:{type:"object",required:["jobTitles","locations"],additionalProperties:false,properties:{jobTitles:{type:"array",items:{type:"string"}},keywords:{type:"array",items:{type:"string"}},locations:{type:"array",items:{type:"string"}},workModes:{type:"array",items:{type:"string",enum:["remote","hybrid","on_site"]}},employmentTypes:{type:"array",items:{type:"string"}},excludedEmployers:{type:"array",items:{type:"string"}},approvedSources:{type:"array",items:{type:"string"}},approvedProfileVersion:{type:"string"},minimumSalary:{type:"number"},salaryCurrency:{type:"string"}}}}},
-  {type:"function",function:{name:"record_manual_application",description:"Only when the user explicitly says they have already applied and asks you to record or track it, create a manual application record. This does not submit an application.",parameters:{type:"object",required:["jobTitle"],additionalProperties:false,properties:{jobTitle:{type:"string"},employerName:{type:"string"},jobLocation:{type:"string"},jobUrl:{type:"string"}}}}}
+  { type: "function", function: { name: "get_resume_profile", description: "Read the signed-in user's own saved CV/resume.", parameters: { type: "object", properties: {}, additionalProperties: false } } },
+  { type: "function", function: { name: "get_portfolio", description: "Read the signed-in user's own portfolio, including private entries.", parameters: { type: "object", properties: {}, additionalProperties: false } } },
+  { type: "function", function: { name: "list_applications", description: "Read the signed-in user's recent job application history and current statuses.", parameters: { type: "object", properties: {}, additionalProperties: false } } },
+  { type: "function", function: { name: "search_matching_jobs", description: "Search approved job feeds using the signed-in user's saved job preferences.", parameters: { type: "object", properties: {}, additionalProperties: false } } },
+  {
+    type: "function",
+    function: {
+      name: "save_resume_draft",
+      description: "Only when the user explicitly asks you to create, edit, improve or save their CV/resume, save a truthful draft to their private CV profile. Never invent work history, qualifications or skills.",
+      parameters: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          fullName: { type: "string" }, email: { type: "string" }, phone: { type: "string" },
+          location: { type: "string" }, headline: { type: "string" }, summary: { type: "string" },
+          skills: { type: "array", items: { type: "string" } },
+          experience: { type: "array", items: { type: "object", additionalProperties: false, properties: {
+            role: { type: "string" }, employer: { type: "string" }, location: { type: "string" },
+            startDate: { type: "string" }, endDate: { type: "string" }, details: { type: "string" }
+          } } },
+          education: { type: "array", items: { type: "object", additionalProperties: false, properties: {
+            qualification: { type: "string" }, institution: { type: "string" }, year: { type: "string" }, details: { type: "string" }
+          } } },
+          certifications: { type: "array", items: { type: "object", additionalProperties: false, properties: {
+            name: { type: "string" }, issuer: { type: "string" }, year: { type: "string" }
+          } } }
+        }
+      }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "add_portfolio_entry",
+      description: "Only when the user explicitly asks you to add or save an item in their portfolio, add it as a private portfolio entry. Do not publish the portfolio.",
+      parameters: {
+        type: "object", required: ["title", "itemType"], additionalProperties: false,
+        properties: {
+          title: { type: "string" },
+          itemType: { type: "string", enum: ["project", "experience", "certificate", "education", "link", "achievement"] },
+          description: { type: "string" }, externalUrl: { type: "string" }
+        }
+      }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "save_job_preferences",
+      description: "Only when the user explicitly asks you to save or change their job search preferences, save their requested filters. This does not authorize job applications.",
+      parameters: {
+        type: "object", required: ["jobTitles", "locations"], additionalProperties: false,
+        properties: {
+          jobTitles: { type: "array", items: { type: "string" } },
+          keywords: { type: "array", items: { type: "string" } },
+          locations: { type: "array", items: { type: "string" } },
+          workModes: { type: "array", items: { type: "string", enum: ["remote", "hybrid", "on_site"] } },
+          employmentTypes: { type: "array", items: { type: "string" } },
+          excludedEmployers: { type: "array", items: { type: "string" } },
+          approvedSources: { type: "array", items: { type: "string" } },
+          approvedProfileVersion: { type: "string" }, minimumSalary: { type: "number" }, salaryCurrency: { type: "string" }
+        }
+      }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "record_manual_application",
+      description: "Only when the user explicitly says they have already applied and asks you to record or track it, create a manual application record. This does not submit an application.",
+      parameters: {
+        type: "object", required: ["jobTitle"], additionalProperties: false,
+        properties: { jobTitle: { type: "string" }, employerName: { type: "string" }, jobLocation: { type: "string" }, jobUrl: { type: "string" } }
+      }
+    }
+  }
 ];
 
 function explicitlyRequestedWriteTool(name:string,message:string):boolean {
