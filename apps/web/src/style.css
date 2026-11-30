@@ -209,7 +209,7 @@ footer span,.application-card a { color:var(--fc-accent); }
 .assistant-composer button { width:36px; height:36px; padding:0; border-radius:10px; font-size:20px; }
 .assistant-dock small { display:block; margin:7px 3px 0; line-height:1.4; }
 :root[data-mode="dark"] .success-note { background:rgba(32,105,73,.2); }
-:root[data-mode="dark"] .permission-card,.root[data-mode="dark"] .application-card { background:rgba(17,15,29,.72); }
+:root[data-mode="dark"] .permission-card,:root[data-mode="dark"] .application-card { background:rgba(17,15,29,.72); }
 @media(max-width:600px) {
   .shell { padding:16px 16px 160px; }
   .nav { align-items:flex-start; }
