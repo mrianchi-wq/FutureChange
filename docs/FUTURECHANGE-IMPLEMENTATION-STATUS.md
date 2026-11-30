@@ -7,8 +7,8 @@ This document describes the current feature branch. It does not imply production
 ### Applicant CV and resume
 - Authenticated applicant-owned resume profile storage.
 - Editable contact details, headline, summary, skills, work experience, education and certifications.
-- Version snapshots and version-history display.
-- Browser print / Save as PDF.
+- Version snapshots, version-history display and restore-as-new-version.
+- Modern and classic A4 browser print / Save as PDF layouts.
 - Deterministic CV completeness and job-description keyword comparison. This is not a guaranteed ATS score or hiring prediction.
 
 ### Portfolio
@@ -26,9 +26,9 @@ This document describes the current feature branch. It does not imply production
 - Existing deterministic job matching returns match scores and explanations.
 
 ### Notifications
-- Durable in-app inbox, unread count, read and read-all actions.
+- Durable in-app inbox, unread count, read and read-all actions.\n- Applicant controls for application, automation, account and referral notification categories.
 - Category preferences are available through the API.
-- Automation permission grant, pause and revoke create in-app notifications.
+- Automation permission grant, pause and revoke create in-app notifications.\n- Applicants can record applications they submitted themselves, update their reported status, and view application activity history; these are explicitly applicant-reported, not employer-confirmed events.
 - External email and push delivery are not configured.
 
 ### Smart AI
@@ -53,7 +53,7 @@ This document describes the current feature branch. It does not imply production
 ## Not yet operational
 
 - Automatic job application submission. The permission UI is authorization storage only; \`submissionEnabled\` remains false. Employer-specific Greenhouse/Lever application endpoints require employer-generated API credentials, dynamic required-field mapping and applicant resume attachments. Those integrations are not configured.
-- Employer response/status ingestion and external notification delivery.
+- Employer response/status ingestion and external email/push notification delivery.
 - Payment checkout, verified provider webhooks and reward payouts.
 - Full B2B agency recruitment workflows.
 - Production email/SMS identity verification provider.
