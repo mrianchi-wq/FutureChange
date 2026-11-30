@@ -118,6 +118,19 @@ export async function registerRecruitmentRoutes(app:FastifyInstance,pool:Pool):P
     return reply.send({application:result});
   });
 
+  app.get<{Params:{workspaceId:string;applicationId:string}}>("/recruitment/workspaces/:workspaceId/applications/:applicationId/notes",{
+    schema:{params:{type:"object",required:["workspaceId","applicationId"],properties:{workspaceId:{type:"string",format:"uuid"},applicationId:{type:"string",format:"uuid"}}}}
+  },async(request,reply)=>{
+    const user=await loadSession(pool,request);if(!user)return reply.code(401).send({error:"Authentication required."});
+    const notes=await withUserTransaction(pool,user.id,async client=>{
+      const member=await access(client,request.params.workspaceId,user.id);if(!member)return null;
+      const result=await client.query("SELECT n.id,n.note,n.created_at,u.display_name AS author_name FROM agency_application_notes n JOIN agency_candidate_applications a ON a.id=n.application_id AND a.workspace_id=n.workspace_id JOIN app_users u ON u.id=n.author_user_id WHERE n.workspace_id=$1 AND n.application_id=$2 ORDER BY n.created_at DESC",[member.id,request.params.applicationId]);
+      return result.rows;
+    });
+    if(!notes)return reply.code(404).send({error:"Workspace not found or access denied."});
+    return reply.send({notes});
+  });
+
   app.post<{Params:{workspaceId:string;applicationId:string};Body:{note:string}}>("/recruitment/workspaces/:workspaceId/applications/:applicationId/notes",{
     schema:{params:{type:"object",required:["workspaceId","applicationId"],properties:{workspaceId:{type:"string",format:"uuid"},applicationId:{type:"string",format:"uuid"}}},body:{type:"object",additionalProperties:false,required:["note"],properties:{note:{type:"string",minLength:1,maxLength:4000}}}}
   },async(request,reply)=>{
