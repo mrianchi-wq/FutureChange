@@ -495,7 +495,7 @@ export default function App() {
         <p className="intro">
           {owner?.role === "master_owner"
             ? "Configure a separate security PIN for your FutureChange Master Owner account. Your PIN is sent only to the authenticated API and is never written into this interface's storage."
-            : "Sign in to manage your job-search preferences and advance permission for AI-assisted applications."}
+            : "Sign in to build your CV and portfolio, discover jobs, track applications and use your AI career workspace."}
         </p>
         {!owner ? (
           <>
