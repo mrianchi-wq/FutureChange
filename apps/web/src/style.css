@@ -281,3 +281,28 @@ footer span,.application-card a { color:var(--fc-accent); }
 .recruitment-workspace h4 { margin-top:1.25rem; }
 
 .data-sharing { margin-top:1.25rem; }
+
+
+/* Printable applicant CV: the editor is interactive on screen and the document is clean on paper/PDF. */
+.resume-print { display:none; }
+@media print {
+  @page { size:A4; margin:16mm 17mm; }
+  body { background:#fff !important; color:#172033 !important; }
+  body * { visibility:hidden !important; }
+  .resume-print, .resume-print * { visibility:visible !important; }
+  .resume-print { display:block !important; position:absolute; inset:0 auto auto 0; width:100%; color:#172033; background:#fff; font-family:Arial,Helvetica,sans-serif; font-size:10pt; line-height:1.45; }
+  .resume-print header { border-bottom:2px solid #1d3557; padding-bottom:10px; margin-bottom:16px; }
+  .resume-print h1 { font-size:24pt; margin:0 0 3px; letter-spacing:.2px; }
+  .resume-print h2 { font-size:12pt; font-weight:500; margin:0 0 5px; color:#385779; }
+  .resume-print header p { font-size:9pt; margin:4px 0 0; }
+  .resume-print section { margin:0 0 13px; break-inside:avoid; }
+  .resume-print section h3 { font-size:10.5pt; text-transform:uppercase; letter-spacing:.8px; border-bottom:1px solid #cbd5e1; padding-bottom:4px; margin:0 0 6px; color:#1d3557; }
+  .resume-print p { margin:3px 0 6px; white-space:pre-wrap; }
+  .resume-print-entry { margin:0 0 9px; break-inside:avoid; }
+  .resume-print-entry h4 { font-size:10pt; margin:0; }
+  .resume-print-entry p { margin:2px 0; }
+  .resume-print footer { border-top:1px solid #e2e8f0; margin-top:16px; padding-top:6px; color:#64748b; font-size:8pt; }
+  .resume-print-classic header { border-bottom:1px solid #64748b; text-align:center; }
+  .resume-print-classic header h1 { font-family:Georgia,serif; }
+  .resume-print-classic section h3 { color:#334155; }
+}
