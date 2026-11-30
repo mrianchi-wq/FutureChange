@@ -41,6 +41,14 @@ This document describes the current feature branch. It does not imply production
 - The assistant must not claim a job was submitted unless an application record confirms it.
 - Provider must be configured before Smart AI can answer. The provider is not selected or configured in this repository.
 
+### Agency and business recruitment
+- Organization/workspace onboarding, role-based membership, one-time email-bound invitations and invitation revocation.
+- Workspace members and pending invitations can be viewed by authorized members/managers.
+- Agencies can create draft requisitions, maintain organization-owned candidate records and manage hiring pipeline stages.
+- Internal hiring notes are stored against pipeline applications and can be reviewed by authorized workspace members.
+- An agency can link a FutureChange applicant only when the individual has an active, explicit resume-sharing grant for that organization; resume access re-checks the grant.
+- Invitation email delivery, advanced sourcing/ATS integrations, team analytics and complete commercial agency billing are not configured.
+
 ### Referral rewards
 - Direct referral codes and one-time attribution.
 - Only active verified subscribers receive referral codes and can attribute a new customer.
