@@ -1,0 +1,52 @@
+name: FutureChange Android development APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/stage-a-cv-resume-engine
+    paths:
+      - "apps/web/**"
+      - "capacitor.config.ts"
+      - "package.json"
+      - ".github/workflows/android-preview.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  android-debug:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install workspace and Capacitor dependencies
+        run: npm install
+      - name: Build FutureChange web client
+        env:
+          VITE_API_BASE_URL: ${{ vars.FUTURECHANGE_API_BASE_URL }}
+        run: npm run build --workspace @futurechange/web
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Generate Android wrapper
+        run: npx cap add android
+      - name: Sync web assets into Android
+        run: npx cap sync android
+      - name: Build debug APK
+        run: cd android && chmod +x gradlew && ./gradlew assembleDebug
+      - name: Upload development APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: FutureChange-Android-Development-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
