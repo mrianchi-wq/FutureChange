@@ -61,6 +61,22 @@ async function refreshTokens(): Promise<boolean> {
 }
 
 async function nativeFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  if (path === "/auth/logout") {
+    const refreshToken = await secureGet(REFRESH_KEY);
+    try {
+      if (refreshToken && API_BASE && /^https:\/\//i.test(API_BASE)) {
+        await fetch(nativeApiUrl("/auth/mobile/logout"), {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ refreshToken })
+        });
+      }
+    } catch {
+      // Local logout must still clear credentials when the API is unavailable.
+    } finally {
+      await clearTokens();
+    }
+    return new Response(null, { status: 204 });
+  }
   const url = nativeApiUrl(path);
   if (path === "/auth/login") {
     const login = await fetch(nativeApiUrl("/auth/mobile/login"), init);
@@ -69,17 +85,6 @@ async function nativeFetch(path: string, init: RequestInit = {}): Promise<Respon
     await saveTokens(data);
     const { accessToken: _access, refreshToken: _refresh, ...publicData } = data;
     return new Response(JSON.stringify(publicData), { status: login.status, headers: { "Content-Type": "application/json" } });
-  }
-  if (path === "/auth/logout") {
-    const refreshToken = await secureGet(REFRESH_KEY);
-    if (refreshToken) {
-      await fetch(nativeApiUrl("/auth/mobile/logout"), {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ refreshToken })
-      }).catch(() => undefined);
-    }
-    await clearTokens();
-    return new Response(null, { status: 204 });
   }
 
   let token = accessTokenMemory ?? await secureGet(ACCESS_KEY);
