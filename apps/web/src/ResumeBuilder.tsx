@@ -27,6 +27,9 @@ export default function ResumeBuilder() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("Your CV is private to your account.");
   const [versions, setVersions] = useState<Array<{id:string;version:number;profile_name:string;created_at:string}>>([]);
+  const [jobDescription, setJobDescription] = useState("");
+  const [analysis, setAnalysis] = useState<{readinessScore:number;matchScore:number;matchedKeywords:string[];missingKeywords:string[];suggestions:string[];disclaimer:string} | null>(null);
+  const [analyzing, setAnalyzing] = useState(false);
   useEffect(() => {
     request("/resume/profile").then(({response,data}) => {
       if (!response.ok) throw new Error(data?.error ?? "Could not load your resume.");
@@ -45,6 +48,15 @@ export default function ResumeBuilder() {
       if (history.response.ok) setVersions(history.data?.versions ?? []);
     } catch(error) { setMessage(error instanceof Error ? error.message : "Resume could not be saved."); }
     finally { setBusy(false); }
+  }
+  async function analyze() {
+    setAnalyzing(true); setAnalysis(null);
+    try {
+      const {response,data} = await request("/resume/analyze", "POST", {jobDescription});
+      if (!response.ok) throw new Error(data?.error ?? "CV analysis failed.");
+      setAnalysis(data);
+    } catch(error) { setMessage(error instanceof Error ? error.message : "CV analysis failed."); }
+    finally { setAnalyzing(false); }
   }
   function addExperience() { update("experience", [...resume.experience, {role:"",employer:"",location:"",startDate:"",endDate:"",details:""}]); }
   function addEducation() { update("education", [...resume.education, {qualification:"",institution:"",year:"",details:""}]); }
@@ -82,6 +94,20 @@ export default function ResumeBuilder() {
     <button type="button" className="secondary" onClick={addCertification}>+ Add certification</button>
     <div className="resume-actions"><button type="button" onClick={save} disabled={busy || !resume.fullName.trim()}>{busy ? "Saving…" : "Save CV / Resume"}</button><button type="button" className="secondary" onClick={()=>window.print()}>Print / Save as PDF</button></div>
     {versions.length > 0 && <section><h3>Saved versions</h3><ul>{versions.map(item => <li key={item.id}>Version {item.version} · {new Date(item.created_at).toLocaleString()}</li>)}</ul></section>}
+    <section className="resume-analysis">
+      <h3>CV Readiness &amp; Job Match Check</h3>
+      <p className="session-note">Paste a job description to compare it with your saved CV. This is a transparent keyword and completeness check, not a hiring prediction.</p>
+      <label className="resume-field">Target job description<textarea rows={6} value={jobDescription} onChange={e=>setJobDescription(e.target.value)} placeholder="Paste the job description here (at least 40 characters)" /></label>
+      <button type="button" className="secondary" disabled={analyzing || jobDescription.trim().length < 40} onClick={analyze}>{analyzing ? "Analyzing…" : "Analyze my CV"}</button>
+      {analysis && <article className="session-item">
+        <p><strong>CV completeness:</strong> {analysis.readinessScore}%</p>
+        <p><strong>Keyword overlap:</strong> {analysis.matchScore}%</p>
+        <p><strong>Matched terms:</strong> {analysis.matchedKeywords.join(", ") || "None detected"}</p>
+        <p><strong>Terms not found:</strong> {analysis.missingKeywords.join(", ") || "No missing terms detected"}</p>
+        {analysis.suggestions.map(item=><p key={item}>{item}</p>)}
+        <small>{analysis.disclaimer}</small>
+      </article>}
+    </section>
     <p className="status-note" role="status">{message}</p>
   </section>;
 }
