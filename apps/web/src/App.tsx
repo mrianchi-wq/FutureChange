@@ -7,6 +7,7 @@ import NotificationInbox from "./NotificationInbox";
 import SmartAssistant from "./SmartAssistant";
 import ReferralPanel from "./ReferralPanel";
 import RecruitmentWorkspace from "./RecruitmentWorkspace";
+import ApplicantDataSharing from "./ApplicantDataSharing";
 import ThemeSettings from "./ThemeSettings";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
@@ -687,6 +688,7 @@ export default function App() {
             <NotificationInbox />
             <ReferralPanel />
             <RecruitmentWorkspace />
+            <ApplicantDataSharing />
             <button type="button" className="secondary" onClick={signOut} disabled={busy}>Sign out</button>
           </div>
         )}
