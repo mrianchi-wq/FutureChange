@@ -1166,9 +1166,6 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
       const owner = await loadSession(pool, request);
       if (!owner) return reply.code(401).send({ error: "Authentication required." });
       if (owner.role !== "master_owner") return reply.code(403).send({ error: "Master Owner access required." });
-      if (request.headers.authorization?.startsWith("Bearer ")) {
-        return reply.code(409).send({ error: "For security, change the Master Owner password from the website session until mobile re-authentication is supported." });
-      }
       if (!(await consumeOwnerActionGrant(pool, request, reply, "owner.security.manage"))) {
         return reply.code(403).send({ error: "Verify your Security PIN to authorize this action." });
       }
@@ -1193,9 +1190,13 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
         return reply.code(400).send({ error: "Choose a new password that is different from the current password." });
       }
 
-      const sessionToken = cookieValue(request, SESSION_COOKIE);
+      const isMobileSession = request.headers.authorization?.startsWith("Bearer ") ?? false;
+      const sessionToken = isMobileSession
+        ? request.headers.authorization!.slice(7).trim()
+        : cookieValue(request, SESSION_COOKIE);
       if (!sessionToken) return reply.code(401).send({ error: "Authentication required." });
       const replacementSessionToken = randomBytes(32).toString("base64url");
+      const replacementAccessToken = isMobileSession ? randomBytes(32).toString("base64url") : null;
       const replacementPasswordHash = await argon2.hash(newPassword, {
         type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1
       });
@@ -1219,10 +1220,20 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
           "UPDATE auth_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL",
           [owner.id]
         );
-        await client.query(
-          "INSERT INTO auth_sessions (user_id, token_hash, expires_at, user_agent) VALUES ($1, $2, now() + interval '8 hours', $3)",
-          [owner.id, digest(replacementSessionToken), request.headers["user-agent"] ?? null]
+        const newSession = await client.query<{ id: string }>(
+          "INSERT INTO auth_sessions (user_id, token_hash, expires_at, user_agent) VALUES ($1, $2, now() + CASE WHEN $4 THEN interval '30 days' ELSE interval '8 hours' END, $3) RETURNING id",
+          [owner.id, digest(replacementSessionToken), request.headers["user-agent"] ?? null, isMobileSession]
         );
+        if (isMobileSession && replacementAccessToken) {
+          await client.query(
+            "INSERT INTO mobile_access_tokens (session_id, token_hash, expires_at) VALUES ($1, $2, now() + interval '15 minutes')",
+            [newSession.rows[0].id, digest(replacementAccessToken)]
+          );
+          await client.query(
+            "INSERT INTO mobile_refresh_tokens (session_id, token_hash, expires_at) VALUES ($1, $2, now() + interval '30 days')",
+            [newSession.rows[0].id, digest(replacementSessionToken)]
+          );
+        }
         await client.query(
           "DELETE FROM owner_action_grants WHERE user_id = $1",
           [owner.id]
@@ -1238,8 +1249,16 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
       } finally {
         client.release();
       }
-      setSessionCookie(reply, replacementSessionToken);
       clearOwnerActionCookie(reply);
+      if (isMobileSession && replacementAccessToken) {
+        return reply.send({
+          changed: true, sessionsRevoked: true,
+          accessToken: replacementAccessToken,
+          refreshToken: replacementSessionToken,
+          tokenType: "Bearer", expiresInSeconds: 900, refreshExpiresInSeconds: 2592000
+        });
+      }
+      setSessionCookie(reply, replacementSessionToken);
       return reply.send({ changed: true, sessionsRevoked: true });
     }
   );
