@@ -60,6 +60,37 @@ export async function registerResumeRoutes(app: FastifyInstance, pool: Pool): Pr
     return reply.send({ profile: profile ?? { profile_name: "My Resume", profile_data: emptyResume, version: 0 } });
   });
 
+  app.post<{ Body: { jobDescription: string } }>("/resume/analyze", {
+    config: { rateLimit: { max: 10, timeWindow: "1 minute" } },
+    schema: { body: { type: "object", additionalProperties: false, required: ["jobDescription"], properties: { jobDescription: { type: "string", minLength: 40, maxLength: 12000 } } } }
+  }, async (request, reply) => {
+    const user = await loadSession(pool, request);
+    if (!user) return reply.code(401).send({ error: "Authentication required." });
+    const profile = await withUserTransaction(pool, user.id, async client => {
+      const result = await client.query("SELECT profile_data FROM applicant_resume_profiles WHERE applicant_user_id = $1", [user.id]);
+      return result.rows[0]?.profile_data as ResumeData | undefined;
+    });
+    if (!profile) return reply.code(409).send({ error: "Save your CV before analyzing it." });
+    const checks = [
+      { label: "Contact details", weight: 15, ok: Boolean(profile.fullName && (profile.email || profile.phone)) },
+      { label: "Professional headline", weight: 10, ok: Boolean(profile.headline) },
+      { label: "Professional summary", weight: 15, ok: profile.summary.length >= 80 },
+      { label: "Relevant skills", weight: 20, ok: profile.skills.length >= 3 },
+      { label: "Work experience", weight: 20, ok: profile.experience.length > 0 },
+      { label: "Education", weight: 10, ok: profile.education.length > 0 },
+      { label: "Detailed achievements", weight: 10, ok: profile.experience.some(item => item.details.length >= 80) }
+    ];
+    const readinessScore = checks.reduce((score, item) => score + (item.ok ? item.weight : 0), 0);
+    const words = request.body.jobDescription.toLocaleLowerCase().match(/[a-z][a-z0-9+#.-]{2,}/g) ?? [];
+    const stop = new Set(["the","and","for","with","you","our","are","will","this","that","from","your","have","has","who","all","job","role","work","team","about","must","can","not","but","into","their","they","our","its","per"]);
+    const keywords = [...new Set(words.filter(word => !stop.has(word)))].slice(0, 80);
+    const resumeText = [profile.headline, profile.summary, ...profile.skills, ...profile.experience.flatMap(item => [item.role,item.employer,item.details]), ...profile.education.map(item => item.qualification + " " + item.details)].join(" ").toLocaleLowerCase();
+    const matchedKeywords = keywords.filter(word => resumeText.includes(word));
+    const matchScore = keywords.length ? Math.round(matchedKeywords.length / keywords.length * 100) : 0;
+    const suggestions = checks.filter(item => !item.ok).map(item => "Add or improve: " + item.label + ".");
+    const missingKeywords = keywords.filter(word => !resumeText.includes(word)).slice(0, 20);
+    return reply.send({ readinessScore, matchScore, matchedKeywords, missingKeywords, checks, suggestions, disclaimer: "This is a transparent keyword and completeness check, not a guaranteed ATS score or hiring prediction. Only add skills and experience that are truthful." });
+  });
   app.get("/resume/versions", async (request, reply) => {
     const user = await loadSession(pool, request);
     if (!user) return reply.code(401).send({ error: "Authentication required." });
