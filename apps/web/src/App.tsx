@@ -6,6 +6,7 @@ import JobSourceAdmin from "./JobSourceAdmin";
 import NotificationInbox from "./NotificationInbox";
 import SmartAssistant from "./SmartAssistant";
 import ReferralPanel from "./ReferralPanel";
+import OwnerReferralAdmin from "./OwnerReferralAdmin";
 import RecruitmentWorkspace from "./RecruitmentWorkspace";
 import ApplicantDataSharing from "./ApplicantDataSharing";
 import ThemeSettings from "./ThemeSettings";
@@ -684,7 +685,7 @@ export default function App() {
             {workspaceTab==="career" && <><ResumeBuilder /><PortfolioBuilder /></>}
             {workspaceTab==="jobs" && <ApplicantAutomation />}
             {workspaceTab==="notifications" && <NotificationInbox />}
-            {workspaceTab==="referrals" && <ReferralPanel />}
+            {workspaceTab==="referrals" && <OwnerReferralAdmin />}
             {workspaceTab==="recruitment" && <RecruitmentWorkspace />}
             {workspaceTab==="sources" && <JobSourceAdmin />}
             <button type="button" className="secondary" onClick={signOut} disabled={busy}>Sign out</button>
