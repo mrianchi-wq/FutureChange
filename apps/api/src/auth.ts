@@ -119,6 +119,7 @@ export async function consumeOwnerActionGrant(
 
   const client = await pool.connect();
   let authorized = false;
+  let discardClient = false;
   try {
     await client.query("BEGIN");
     const activeSession = await client.query(
@@ -149,10 +150,15 @@ export async function consumeOwnerActionGrant(
     await client.query("COMMIT");
     return authorized;
   } catch (error) {
-    try { await client.query("ROLLBACK"); } catch { /* preserve original error */ }
+    try {
+      await client.query("ROLLBACK");
+    } catch {
+      // Do not return a connection with uncertain transaction state to the pool.
+      discardClient = true;
+    }
     throw error;
   } finally {
-    client.release();
+    client.release(discardClient ? new Error("Owner grant rollback failed; discard connection.") : undefined);
     clearOwnerActionCookie(reply);
   }
 }
