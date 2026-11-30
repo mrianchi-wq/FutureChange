@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
+import { apiFetch } from "./api-client";
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
 type ProfileData = {
   headline: string;
   summary: string;
@@ -25,7 +25,7 @@ const emptyProfile: ProfileData = {
 };
 
 async function request(method: "GET" | "PUT", body?: unknown) {
-  const response = await fetch(`${API_BASE}/career-profile`, {
+  const response = await apiFetch("/career-profile", {
     method, credentials: "include",
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body)
