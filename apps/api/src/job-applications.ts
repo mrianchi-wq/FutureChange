@@ -48,6 +48,15 @@ const scopeSchema = {
 } as const;
 
 export async function registerJobApplicationRoutes(app: FastifyInstance, pool: Pool): Promise<void> {
+  app.get("/job-applications/sources", async (request, reply) => {
+    const user = await loadSession(pool, request);
+    if (!user) return reply.code(401).send({ error: "Authentication required." });
+    const result = await pool.query(
+      "SELECT source_key, display_name, source_type FROM job_source_registry WHERE status='approved' AND terms_reviewed_at IS NOT NULL ORDER BY display_name"
+    );
+    return reply.send({ sources: result.rows });
+  });
+
   app.get(
     "/job-applications/matches",
     { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } },
