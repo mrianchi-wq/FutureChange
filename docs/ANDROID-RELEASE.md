@@ -24,3 +24,17 @@ The repository must never contain a signing keystore, signing password, alias pa
 
 ## Current limitation
 The preview workflow can build an installable debug APK, but it does not by itself make the product production-ready. No production API host or mobile bearer-token authentication is assumed by this scaffold.
+
+## Mobile API authentication
+- The API now has native mobile login, 15-minute opaque bearer access tokens, and rotating 30-day refresh tokens.
+- Refresh-token reuse revokes the associated device session and removes its access tokens.
+- The API accepts the bearer access token through the shared session loader, so career profile and job-application routes can use the same identity checks.
+- The React app uses the Capacitor secure-storage plugin for mobile tokens. The browser continues using HttpOnly cookies.
+- CORS is allowlisted for the Capacitor local origin and explicit WEB_ORIGINS entries; do not use wildcard origins with credentials.
+- Android app-data backup is disabled in the CI-generated native manifest so encrypted secure-storage preferences are not copied into cloud/device backups.
+
+## Required deployment configuration
+- Set GitHub repository variable `FUTURECHANGE_API_BASE_URL` to the deployed API's HTTPS base URL before producing a functional Android release.
+- Configure API environment variable `WEB_ORIGINS` as a comma-separated list of exact production web origins.
+- Configure the API database and all other production secrets in the hosting environment, never in source code.
+- The debug APK can compile without the production API URL, but the mobile client deliberately refuses to send credentials to an unset or non-HTTPS API address.
