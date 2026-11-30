@@ -5,7 +5,7 @@ import Fastify from "fastify";
 import rateLimit from "@fastify/rate-limit";
 import argon2 from "argon2";
 import type { Pool } from "pg";
-import { consumeOwnerActionGrant, isValidOwnerSecurityPin, registerAuthRoutes } from "../src/auth.js";
+import { consumeOwnerActionGrant, isValidOwnerSecurityPin, loadSession, registerAuthRoutes } from "../src/auth.js";
 
 const hashOptions = {
   type: argon2.argon2id,
@@ -816,4 +816,44 @@ test("Owner action grant discards its database connection when rollback fails", 
     /forced transaction failure/
   );
   assert.match(releaseError?.message ?? "", /discard connection/);
+});
+
+
+test("mobile bearer authentication resolves only an active access-token session", async () => {
+  const calls: Array<{ sql: string; params?: unknown[] }> = [];
+  const expectedUser = {
+    id: "00000000-0000-4000-8000-000000000009",
+    email: "mobile@example.com",
+    display_name: "Mobile User",
+    role: null
+  };
+  const poolStub = {
+    query: async (sql: string, params?: unknown[]) => {
+      calls.push({ sql, params });
+      if (sql.includes("FROM mobile_access_tokens a")) {
+        return { rows: [expectedUser], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 1 };
+    }
+  } as unknown as Pool;
+  const request = {
+    headers: { authorization: "Bearer mobile-access-token-value" }
+  } as unknown as import("fastify").FastifyRequest;
+
+  const user = await loadSession(poolStub, request);
+  assert.deepEqual(user, expectedUser);
+  assert.match(calls[0].sql, /mobile_access_tokens/);
+  assert.match(String(calls[0].params?.[0]), /^[a-f0-9]{64}$/);
+  assert.notEqual(calls[0].params?.[0], "mobile-access-token-value");
+  assert.ok(calls.some(({ sql }) => sql.includes("UPDATE auth_sessions SET last_seen_at")));
+});
+
+test("mobile bearer authentication rejects an unknown access token", async () => {
+  const poolStub = {
+    query: async () => ({ rows: [], rowCount: 0 })
+  } as unknown as Pool;
+  const request = {
+    headers: { authorization: "Bearer unknown-token" }
+  } as unknown as import("fastify").FastifyRequest;
+  assert.equal(await loadSession(poolStub, request), null);
 });
