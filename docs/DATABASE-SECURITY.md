@@ -2,7 +2,7 @@
 
 ## Runtime role
 
-Migration 018 creates `futurechange_runtime` as a `NOLOGIN`, `NOBYPASSRLS` role. Migrations 018–020 enable row-level security for applicant-owned career data, explicit resume sharing, published portfolios and organization recruitment workspaces.
+Migration 018 creates `futurechange_runtime` as a `NOLOGIN`, `NOBYPASSRLS` role. Migrations 018–021 enable row-level security for applicant-owned career data, explicit resume sharing, published portfolios and organization recruitment workspaces.
 
 The API connection pool sets PostgreSQL's current role to `futurechange_runtime` and each `withUserTransaction` sets transaction-local `app.current_user_id` and `app.is_master_owner` context. The runtime role does not own protected tables and cannot bypass RLS.
 
