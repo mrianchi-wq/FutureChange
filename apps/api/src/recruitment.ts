@@ -118,6 +118,27 @@ export async function registerRecruitmentRoutes(app:FastifyInstance,pool:Pool):P
     return reply.code(201).send({note});
   });
 
+
+  app.post<{Params:{workspaceId:string;candidateId:string};Body:{applicantUserId:string}}>("/recruitment/workspaces/:workspaceId/candidates/:candidateId/link-applicant",{
+    schema:{params:{type:"object",required:["workspaceId","candidateId"],properties:{workspaceId:{type:"string",format:"uuid"},candidateId:{type:"string",format:"uuid"}}},body:{type:"object",additionalProperties:false,required:["applicantUserId"],properties:{applicantUserId:{type:"string",format:"uuid"}}}}
+  },async(request,reply)=>{
+    const user=await loadSession(pool,request);if(!user)return reply.code(401).send({error:"Authentication required."});
+    const link=await withUserTransaction(pool,user.id,async client=>{
+      const member=await access(client,request.params.workspaceId,user.id);if(!member||!["owner","admin","member"].includes(member.role))return {error:"permission"};
+      const grant=await client.query(
+        "SELECT g.id FROM data_access_grants g JOIN applicant_resume_profiles p ON p.id=g.resource_id AND p.applicant_user_id=g.individual_user_id WHERE g.individual_user_id=$1 AND g.organization_id=$2 AND g.resource_type='resume_profile' AND g.revoked_at IS NULL AND (g.expires_at IS NULL OR g.expires_at>now())",
+        [request.body.applicantUserId,member.organization_id]
+      );
+      if(!grant.rowCount)return {error:"consent"};
+      const candidate=await client.query("SELECT id FROM agency_candidates WHERE id=$1 AND workspace_id=$2",[request.params.candidateId,member.id]);
+      if(!candidate.rowCount)return {error:"candidate"};
+      const result=await client.query("INSERT INTO agency_candidate_applicant_links(workspace_id,candidate_id,applicant_user_id,data_access_grant_id,linked_by_user_id) VALUES($1,$2,$3,$4,$5) ON CONFLICT(candidate_id,applicant_user_id) DO UPDATE SET data_access_grant_id=EXCLUDED.data_access_grant_id,linked_by_user_id=EXCLUDED.linked_by_user_id RETURNING id,created_at",[member.id,request.params.candidateId,request.body.applicantUserId,grant.rows[0].id,user.id]);
+      return {link:result.rows[0]};
+    });
+    if("error" in link)return reply.code(link.error==="permission"?403:404).send({error:link.error==="consent"?"No active resume-sharing consent exists for this organization.":link.error==="candidate"?"Candidate not found in this workspace.":"Workspace permission denied."});
+    return reply.send(link);
+  });
+
   app.get<{Params:{workspaceId:string;candidateId:string}}>("/recruitment/workspaces/:workspaceId/candidates/:candidateId/shared-resume",{
     schema:{params:{type:"object",required:["workspaceId","candidateId"],properties:{workspaceId:{type:"string",format:"uuid"},candidateId:{type:"string",format:"uuid"}}}}
   },async(request,reply)=>{
