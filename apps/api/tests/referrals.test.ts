@@ -46,3 +46,12 @@ test("verified purchase reward is idempotent and uses approved direct-referral t
  assert.equal(reward?.params?.[4],10000);
  assert.ok(statements.some(x=>x.sql.includes("current_period_start<=$2")));
 });
+
+test("referral ledger audit is restricted to the Master Owner",async()=>{
+ const f=fixture();const app=await createApp(f.pool);
+ try{
+  const r=await app.inject({method:"GET",url:"/owner/referrals/ledger",headers:{cookie:"fc_session=valid-session"}});
+  assert.equal(r.statusCode,403);
+  assert.equal(f.statements.some(x=>x.sql.includes("FROM referral_reward_ledger")),false);
+ }finally{await app.close();}
+});
