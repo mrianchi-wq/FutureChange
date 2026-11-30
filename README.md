@@ -25,7 +25,7 @@ FutureChange is an AI Career & Recruitment Technology platform for individual ap
 - No production database, API/web hosting, domain, private storage, or release signing configuration has been provisioned.
 - A debug APK is not a signed Play Store release and cannot operate against a live backend until a production API URL is configured.
 
-See [Smart AI Provider Setup](docs/SMART-AI-PROVIDER-SETUP.md), [Implementation Status](docs/FUTURECHANGE-IMPLEMENTATION-STATUS.md), [Roadmap](docs/ROADMAP.md), [Security Implementation Plan](docs/SECURITY-IMPLEMENTATION-PLAN.md), and [Google AI Studio ↔ GitHub Sync](docs/GOOGLE-AI-STUDIO-GITHUB-SYNC.md).
+See [Database Security](docs/DATABASE-SECURITY.md), [Smart AI Provider Setup](docs/SMART-AI-PROVIDER-SETUP.md), [Implementation Status](docs/FUTURECHANGE-IMPLEMENTATION-STATUS.md), [Roadmap](docs/ROADMAP.md), [Security Implementation Plan](docs/SECURITY-IMPLEMENTATION-PLAN.md), and [Google AI Studio ↔ GitHub Sync](docs/GOOGLE-AI-STUDIO-GITHUB-SYNC.md).
 
 ## Structure
 
