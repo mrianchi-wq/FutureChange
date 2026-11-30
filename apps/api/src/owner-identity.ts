@@ -278,6 +278,10 @@ export async function registerOwnerIdentityRoutes(
           await client.query("COMMIT");
           return reply.code(400).send({ error: "Verification could not be completed. Request a new code if it has expired." });
         }
+        const previousContact = await client.query<{ email: string; phone_number: string | null }>(
+          "SELECT email,phone_number FROM app_users WHERE id=$1",
+          [owner.id]
+        );
         if (request.body.purpose === "email_change") {
           await client.query("UPDATE app_users SET email=$2,email_verified_at=now(),updated_at=now() WHERE id=$1", [owner.id, item.target_value]);
         } else {
@@ -297,6 +301,14 @@ export async function registerOwnerIdentityRoutes(
           [owner.id, request.body.purpose === "email_change" ? "owner.identity.email.changed" : "owner.identity.phone.changed"]
         );
         await client.query("COMMIT");
+        const previous = previousContact.rows[0];
+        if (request.body.purpose === "email_change" && previous?.email) {
+          const notified = await notifyOldContact(delivery, "email", previous.email, "owner_email_changed");
+          await pool.query("INSERT INTO audit_events(actor_user_id,action,target_type,target_id,outcome,metadata) VALUES($1,'owner.identity.email.change_notice','user',$1,$2,jsonb_build_object('delivered',$3))", [owner.id, notified ? "success" : "failure", notified]);
+        } else if (request.body.purpose === "phone_change" && previous?.phone_number) {
+          const notified = await notifyOldContact(delivery, "sms", previous.phone_number, "owner_phone_changed");
+          await pool.query("INSERT INTO audit_events(actor_user_id,action,target_type,target_id,outcome,metadata) VALUES($1,'owner.identity.phone.change_notice','user',$1,$2,jsonb_build_object('delivered',$3))", [owner.id, notified ? "success" : "failure", notified]);
+        }
         return reply.send({ changed: true, otherSessionsRevoked: true });
       } catch (error) {
         try { await client.query("ROLLBACK"); } catch { /* preserve original error */ }
@@ -420,6 +432,10 @@ export async function registerOwnerIdentityRoutes(
           await client.query("ROLLBACK");
           return reply.code(400).send({ error: "Identity recovery could not be completed." });
         }
+        const previousContact = await client.query<{ email: string; phone_number: string | null }>(
+          "SELECT email,phone_number FROM app_users WHERE id=$1",
+          [item.user_id]
+        );
         if (request.body.channel === "email") {
           await client.query("UPDATE app_users SET email=$2,email_verified_at=now(),updated_at=now() WHERE id=$1", [item.user_id,item.target_value]);
         } else {
@@ -430,6 +446,14 @@ export async function registerOwnerIdentityRoutes(
         await client.query("DELETE FROM owner_action_grants WHERE user_id=$1", [item.user_id]);
         await client.query("INSERT INTO audit_events(actor_user_id,action,target_type,target_id,outcome) VALUES($1,'owner.identity.recovered','user',$1,'success')", [item.user_id]);
         await client.query("COMMIT");
+        const previous = previousContact.rows[0];
+        if (request.body.channel === "email" && previous?.email) {
+          const notified = await notifyOldContact(delivery, "email", previous.email, "owner_email_recovered");
+          await pool.query("INSERT INTO audit_events(actor_user_id,action,target_type,target_id,outcome,metadata) VALUES($1,'owner.identity.recovery.old_email_notice','user',$1,$2,jsonb_build_object('delivered',$3))", [item.user_id, notified ? "success" : "failure", notified]);
+        } else if (request.body.channel === "sms" && previous?.phone_number) {
+          const notified = await notifyOldContact(delivery, "sms", previous.phone_number, "owner_phone_recovered");
+          await pool.query("INSERT INTO audit_events(actor_user_id,action,target_type,target_id,outcome,metadata) VALUES($1,'owner.identity.recovery.old_phone_notice','user',$1,$2,jsonb_build_object('delivered',$3))", [item.user_id, notified ? "success" : "failure", notified]);
+        }
         return reply.send({ changed: true, sessionsRevoked: true, signInRequired: true });
       } catch (error) {
         try { await client.query("ROLLBACK"); } catch { /* preserve original error */ }
