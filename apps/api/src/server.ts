@@ -1,5 +1,6 @@
 import Fastify from "fastify";
 import rateLimit from "@fastify/rate-limit";
+import cors from "@fastify/cors";
 import { Pool } from "pg";
 import { registerAuthRoutes } from "./auth.js";
 import { registerTenantRoutes } from "./tenancy.js";
@@ -23,6 +24,23 @@ const app = Fastify({
     redact: ["req.headers.authorization", "req.headers.cookie"]
   },
   bodyLimit: 16 * 1024
+});
+
+const allowedOrigins = new Set([
+  "https://localhost",
+  "capacitor://localhost",
+  "http://localhost:5173",
+  ...(process.env.WEB_ORIGINS ?? "").split(",").map(value => value.trim()).filter(Boolean)
+]);
+
+await app.register(cors, {
+  origin(origin, callback) {
+    if (!origin) return callback(null, false);
+    callback(null, allowedOrigins.has(origin));
+  },
+  credentials: true,
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization"]
 });
 
 await app.register(rateLimit, {
