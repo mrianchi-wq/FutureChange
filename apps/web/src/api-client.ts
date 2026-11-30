@@ -23,6 +23,7 @@ async function secureGet(key: string): Promise<string | null> {
 }
 
 async function saveTokens(tokens: Tokens): Promise<void> {
+  await SecureStoragePlugin.remove({ key: OWNER_GRANT_KEY }).catch(() => undefined);
   await SecureStoragePlugin.set({ key: ACCESS_KEY, value: tokens.accessToken });
   await SecureStoragePlugin.set({ key: REFRESH_KEY, value: tokens.refreshToken });
   accessTokenMemory = tokens.accessToken;
