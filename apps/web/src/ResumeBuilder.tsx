@@ -38,6 +38,18 @@ export default function ResumeBuilder() {
     request("/resume/versions").then(({response,data}) => { if (response.ok) setVersions(data?.versions ?? []); }).catch(() => undefined);
   }, []);
   function update<K extends keyof Resume>(key: K, value: Resume[K]) { setResume(current => ({ ...current, [key]: value })); }
+  async function restoreVersion(version:number) {
+    setBusy(true);
+    try {
+      const {response,data}=await request(`/resume/versions/${version}/restore`,"POST",{});
+      if(!response.ok) throw new Error(data?.error??"Could not restore this version.");
+      setResume({...empty,...(data.profile.profile_data??{})});
+      const history=await request("/resume/versions");
+      if(history.response.ok) setVersions(history.data?.versions??[]);
+      setMessage(`Restored saved version ${version} as a new version ${data.profile.version}.`);
+    } catch(error) { setMessage(error instanceof Error?error.message:"Could not restore this version."); }
+    finally { setBusy(false); }
+  }
   async function save() {
     setBusy(true); setMessage("");
     try {
@@ -93,7 +105,7 @@ export default function ResumeBuilder() {
     </article>)}
     <button type="button" className="secondary" onClick={addCertification}>+ Add certification</button>
     <div className="resume-actions"><button type="button" onClick={save} disabled={busy || !resume.fullName.trim()}>{busy ? "Saving…" : "Save CV / Resume"}</button><button type="button" className="secondary" onClick={()=>window.print()}>Print / Save as PDF</button></div>
-    {versions.length > 0 && <section><h3>Saved versions</h3><ul>{versions.map(item => <li key={item.id}>Version {item.version} · {new Date(item.created_at).toLocaleString()}</li>)}</ul></section>}
+    {versions.length > 0 && <section><h3>Saved versions</h3><ul>{versions.map(item => <li key={item.id}>Version {item.version} · {new Date(item.created_at).toLocaleString()} <button type="button" className="secondary" disabled={busy} onClick={()=>restoreVersion(item.version)}>Restore</button></li>)}</ul></section>}
     <section className="resume-analysis">
       <h3>CV Readiness &amp; Job Match Check</h3>
       <p className="session-note">Paste a job description to compare it with your saved CV. This is a transparent keyword and completeness check, not a hiring prediction.</p>
