@@ -111,7 +111,7 @@ export async function consumeOwnerActionGrant(
 ): Promise<boolean> {
   const owner = await loadSession(pool, request);
   const token = cookieValue(request, OWNER_ACTION_COOKIE);
-  const sessionToken = cookieValue(request, SESSION_COOKIE);
+  const sessionToken = request.headers.authorization?.startsWith("Bearer ") ? request.headers.authorization.slice(7).trim() : cookieValue(request, SESSION_COOKIE);
   if (!owner || owner.role !== "master_owner" || !token || token.length > 200 || !sessionToken) {
     clearOwnerActionCookie(reply);
     return false;
@@ -123,7 +123,13 @@ export async function consumeOwnerActionGrant(
   try {
     await client.query("BEGIN");
     const activeSession = await client.query(
-      "SELECT id FROM auth_sessions WHERE user_id = $1 AND token_hash = $2 AND revoked_at IS NULL AND expires_at > now() FOR UPDATE",
+      `SELECT s.id FROM auth_sessions s
+        WHERE s.user_id = $1 AND s.revoked_at IS NULL AND s.expires_at > now()
+          AND (s.token_hash = $2 OR EXISTS (
+            SELECT 1 FROM mobile_access_tokens a
+             WHERE a.session_id = s.id AND a.token_hash = $2 AND a.expires_at > now()
+          ))
+        FOR UPDATE`,
       [owner.id, digest(sessionToken)]
     );
     if (!activeSession.rowCount) {
@@ -770,17 +776,20 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
     const owner = await loadSession(pool, request);
     if (!owner) return reply.code(401).send({ error: "Authentication required." });
     if (owner.role !== "master_owner") return reply.code(403).send({ error: "Master Owner access required." });
-    const currentToken = cookieValue(request, SESSION_COOKIE);
+    const currentToken = request.headers.authorization?.startsWith("Bearer ") ? request.headers.authorization.slice(7).trim() : cookieValue(request, SESSION_COOKIE);
     if (!currentToken) return reply.code(401).send({ error: "Authentication required." });
     const sessions = await pool.query<{
       id: string; created_at: Date; last_seen_at: Date; expires_at: Date;
       user_agent: string | null; current: boolean;
     }>(
-      `SELECT id, created_at, last_seen_at, expires_at, user_agent,
-              token_hash = $2 AS current
-         FROM auth_sessions
-        WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now()
-        ORDER BY last_seen_at DESC
+      `SELECT s.id, s.created_at, s.last_seen_at, s.expires_at, s.user_agent,
+              (s.token_hash = $2 OR EXISTS (
+                SELECT 1 FROM mobile_access_tokens a
+                 WHERE a.session_id = s.id AND a.token_hash = $2 AND a.expires_at > now()
+              )) AS current
+         FROM auth_sessions s
+        WHERE s.user_id = $1 AND s.revoked_at IS NULL AND s.expires_at > now()
+        ORDER BY s.last_seen_at DESC
         LIMIT 100`,
       [owner.id, digest(currentToken)]
     );
@@ -809,15 +818,23 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
-        const target = await client.query<{ token_hash: string }>(
-          "SELECT token_hash FROM auth_sessions WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL FOR UPDATE",
+        const target = await client.query<{ id: string; token_hash: string }>(
+          "SELECT id, token_hash FROM auth_sessions WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL FOR UPDATE",
           [request.params.sessionId, owner.id]
         );
         if (!target.rowCount) {
           await client.query("ROLLBACK");
           return reply.code(404).send({ error: "Active session not found." });
         }
-        if (target.rows[0].token_hash === digest(currentToken ?? "")) {
+        const currentSession = await client.query(
+          `SELECT id FROM auth_sessions s WHERE s.user_id = $1 AND s.revoked_at IS NULL
+            AND (s.token_hash = $2 OR EXISTS (
+              SELECT 1 FROM mobile_access_tokens a
+               WHERE a.session_id = s.id AND a.token_hash = $2 AND a.expires_at > now()
+            )) LIMIT 1`,
+          [owner.id, digest(currentToken ?? "")]
+        );
+        if (target.rows[0].id === currentSession.rows[0]?.id) {
           await client.query("ROLLBACK");
           return reply.code(400).send({ error: "Use sign out to end the current session." });
         }
