@@ -5,6 +5,8 @@ import { withUserTransaction } from "./tenant-context.js";
 import { rankVacancies, type JobMatchScope, type VacancyCandidate } from "./job-matching.js";
 
 type ChatMessage = { role: "system" | "user" | "assistant" | "tool"; content: string; tool_call_id?: string; name?: string; tool_calls?: unknown[] };
+type ProviderToolCall = { id: string; function: { name: string; arguments: string } };
+type ProviderResponse = { choices?: Array<{ message?: { content?: string | null; tool_calls?: ProviderToolCall[] } }> };
 const tools = [
   {type:"function",function:{name:"get_resume_profile",description:"Read the signed-in user's own saved CV/resume.",parameters:{type:"object",properties:{},additionalProperties:false}}},
   {type:"function",function:{name:"get_portfolio",description:"Read the signed-in user's own portfolio, including private entries.",parameters:{type:"object",properties:{},additionalProperties:false}}},
@@ -91,7 +93,7 @@ export async function registerAssistantRoutes(app:FastifyInstance,pool:Pool):Pro
       for(let round=0;round<4;round++){
         const response=await fetch(base+"/chat/completions",{method:"POST",headers:{"authorization":"Bearer "+key,"content-type":"application/json"},body:JSON.stringify({model,messages,tools,tool_choice:"auto",temperature:0.3}),signal:AbortSignal.timeout(45000)});
         if(!response.ok)throw new Error("AI provider returned HTTP "+response.status);
-        const data=await response.json() as {choices?:Array<{message?:{content?:string|null;tool_calls?:Array<{id:string;function:{name:string;arguments:string}}>}}};
+        const data=await response.json() as ProviderResponse;
         const message=data.choices?.[0]?.message;if(!message)throw new Error("AI provider returned an empty response.");
         if(message.tool_calls?.length){
           messages.push({role:"assistant",content:message.content??"",tool_calls:message.tool_calls});
