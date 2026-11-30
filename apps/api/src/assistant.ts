@@ -11,7 +11,7 @@ const tools = [
   {type:"function",function:{name:"get_resume_profile",description:"Read the signed-in user's own saved CV/resume.",parameters:{type:"object",properties:{},additionalProperties:false}}},
   {type:"function",function:{name:"get_portfolio",description:"Read the signed-in user's own portfolio, including private entries.",parameters:{type:"object",properties:{},additionalProperties:false}}},
   {type:"function",function:{name:"list_applications",description:"Read the signed-in user's recent job application history and current statuses.",parameters:{type:"object",properties:{},additionalProperties:false}}},
-  {type:"function",function:{name:"search_matching_jobs",description:"Search approved job feeds using the signed-in user's active saved job filters and advance permission.",parameters:{type:"object",properties:{},additionalProperties:false}}}
+  {type:"function",function:{name:"search_matching_jobs",description:"Search approved job feeds using the signed-in user's saved job preferences.",parameters:{type:"object",properties:{},additionalProperties:false}}}
 ];
 
 async function runTool(pool:Pool,userId:string,name:string):Promise<unknown>{
@@ -31,8 +31,8 @@ async function runTool(pool:Pool,userId:string,name:string):Promise<unknown>{
       return {applications:r.rows};
     }
     if(name==="search_matching_jobs"){
-      const p=await client.query("SELECT scope FROM applicant_automation_permissions WHERE applicant_user_id=$1 AND status='active' AND (expires_at IS NULL OR expires_at>now()) ORDER BY granted_at DESC LIMIT 1",[userId]);
-      if(!p.rowCount)return {message:"No active job-matching permission is configured. Ask the user to set job preferences and grant advance-application permission before matching."};
+      const p=await client.query("SELECT scope FROM applicant_job_preferences WHERE applicant_user_id=$1",[userId]);
+      if(!p.rowCount)return {message:"No job search preferences are saved yet. Ask the user to set job preferences in the Jobs & Applications workspace."};
       const scope=p.rows[0].scope as JobMatchScope;
       const r=await client.query("SELECT v.id,v.source_key,v.title,v.employer_name,v.location,v.work_mode,v.employment_type,v.description,v.keywords,v.salary_min,v.salary_currency,v.job_url,v.source_verified_at FROM job_vacancies v JOIN job_source_registry s ON s.source_key=v.source_key WHERE v.status='open' AND s.status='approved' AND s.terms_reviewed_at IS NOT NULL AND v.source_verified_at>=now()-interval '30 days' AND (v.expires_at IS NULL OR v.expires_at>now()) AND v.source_key=ANY($1::text[]) ORDER BY v.updated_at DESC LIMIT 200",[scope.approvedSources]);
       return {matches:rankVacancies(scope,r.rows as VacancyCandidate[]).slice(0,15).map(m=>({title:m.vacancy.title,employer:m.vacancy.employer_name,location:m.vacancy.location,workMode:m.vacancy.work_mode,employmentType:m.vacancy.employment_type,matchScore:m.score,reasons:m.reasons,url:m.vacancy.job_url}))};
