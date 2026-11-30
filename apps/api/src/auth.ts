@@ -528,13 +528,13 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
     let denied = false;
     try {
       await client.query("BEGIN");
-      const found = await client.query<{ id: string; session_id: string; user_id: string; used_at: Date | null; revoked_at: Date | null; expires_at: Date; session_revoked_at: Date | null }>(
-        `SELECT r.id, r.session_id, s.user_id, r.used_at, r.revoked_at, r.expires_at, s.revoked_at AS session_revoked_at
+      const found = await client.query<{ id: string; session_id: string; user_id: string; used_at: Date | null; revoked_at: Date | null; expires_at: Date; session_revoked_at: Date | null; session_expires_at: Date }>(
+        `SELECT r.id, r.session_id, s.user_id, r.used_at, r.revoked_at, r.expires_at, s.revoked_at AS session_revoked_at, s.expires_at AS session_expires_at
            FROM mobile_refresh_tokens r JOIN auth_sessions s ON s.id = r.session_id
           WHERE r.token_hash = $1 FOR UPDATE OF r, s`, [oldHash]
       );
       const token = found.rows[0];
-      if (!token || token.revoked_at || token.session_revoked_at || token.expires_at.getTime() <= Date.now()) {
+      if (!token || token.revoked_at || token.session_revoked_at || token.expires_at.getTime() <= Date.now() || token.session_expires_at.getTime() <= Date.now()) {
         denied = true;
       } else if (token.used_at) {
         // Reuse of a rotated token indicates theft: revoke the entire device session.
