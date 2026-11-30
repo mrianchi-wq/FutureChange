@@ -731,7 +731,7 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
       if (!unlocked.rowCount) {
         return reply.code(429).send({ error: "PIN verification is temporarily locked. Try again later." });
       }
-      const sessionToken = cookieValue(request, SESSION_COOKIE);
+      const sessionToken = request.headers.authorization?.startsWith("Bearer ") ? request.headers.authorization.slice(7).trim() : cookieValue(request, SESSION_COOKIE);
       if (!sessionToken) return reply.code(401).send({ error: "Authentication required." });
       const grantToken = randomBytes(32).toString("base64url");
       const grantClient = await pool.connect();
@@ -811,6 +811,9 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
       const owner = await loadSession(pool, request);
       if (!owner) return reply.code(401).send({ error: "Authentication required." });
       if (owner.role !== "master_owner") return reply.code(403).send({ error: "Master Owner access required." });
+      if (request.headers.authorization?.startsWith("Bearer ")) {
+        return reply.code(409).send({ error: "For security, change the Master Owner password from the website session until mobile re-authentication is supported." });
+      }
       if (!(await consumeOwnerActionGrant(pool, request, reply, "owner.security.manage"))) {
         return reply.code(403).send({ error: "Verify your Security PIN to authorize this action." });
       }
