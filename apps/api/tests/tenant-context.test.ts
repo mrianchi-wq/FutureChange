@@ -57,3 +57,24 @@ test("tenant transaction rejects invalid user IDs before acquiring a client", as
   );
   assert.equal(acquired, false);
 });
+
+
+test("tenant transaction discards a pooled client when rollback fails", async () => {
+  let releaseError: Error | undefined;
+  const client = {
+    query: async (sql: string) => {
+      if (sql === "ROLLBACK") throw new Error("connection is unusable");
+      return { rows: [], rowCount: 1 };
+    },
+    release: (error?: Error) => { releaseError = error; }
+  } as unknown as PoolClient;
+  const pool = { connect: async () => client } as unknown as Pool;
+
+  await assert.rejects(
+    withUserTransaction(pool, USER_ID, async () => {
+      throw new Error("operation failed");
+    }),
+    /operation failed/
+  );
+  assert.match(releaseError?.message ?? "", /discard connection/);
+});
