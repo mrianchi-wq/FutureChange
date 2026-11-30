@@ -35,3 +35,13 @@ BEGIN
   END IF;
 END;
 $$;
+
+DO $$
+BEGIN
+  IF to_regclass('public.mobile_access_tokens') IS NULL THEN
+    RAISE EXCEPTION 'mobile_access_tokens table is missing';
+  END IF;
+  IF to_regclass('public.mobile_refresh_tokens') IS NULL THEN
+    RAISE EXCEPTION 'mobile_refresh_tokens table is missing';
+  END IF;
+END $$;
