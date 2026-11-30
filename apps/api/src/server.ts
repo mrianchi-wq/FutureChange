@@ -4,6 +4,7 @@ import { Pool } from "pg";
 import { registerAuthRoutes } from "./auth.js";
 import { registerTenantRoutes } from "./tenancy.js";
 import { registerJobApplicationRoutes } from "./job-applications.js";
+import { registerCareerProfileRoutes } from "./career-profile.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -38,6 +39,7 @@ app.get("/health", async () => ({
 await registerAuthRoutes(app, pool);
 await registerTenantRoutes(app, pool);
 await registerJobApplicationRoutes(app, pool);
+await registerCareerProfileRoutes(app, pool);
 
 app.addHook("onClose", async () => {
   await pool.end();
