@@ -52,6 +52,10 @@ CREATE TRIGGER audit_events_no_update
   BEFORE UPDATE OR DELETE ON audit_events
   FOR EACH ROW EXECUTE FUNCTION prevent_audit_event_mutation();
 
+CREATE TRIGGER audit_events_no_truncate
+  BEFORE TRUNCATE ON audit_events
+  FOR EACH STATEMENT EXECUTE FUNCTION prevent_audit_event_mutation();
+
 COMMENT ON TABLE owner_identity_challenges IS
   'Short-lived one-time email/SMS verification challenges. Only SHA-256 OTP digests are stored.';
 COMMENT ON TABLE owner_identity_recovery_codes IS
