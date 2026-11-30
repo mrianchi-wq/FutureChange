@@ -8,7 +8,7 @@ This document describes the current feature branch. It does not imply production
 - Authenticated applicant-owned resume profile storage.
 - Editable contact details, headline, summary, skills, work experience, education and certifications.
 - Version snapshots, version-history display and restore-as-new-version.
-- Modern and classic A4 browser print / Save as PDF layouts.
+- Modern and classic A4 browser print layouts, direct PDF generation, and native Android save/share export.
 - Deterministic CV completeness and job-description keyword comparison. This is not a guaranteed ATS score or hiring prediction.
 
 ### Portfolio
@@ -42,7 +42,7 @@ This document describes the current feature branch. It does not imply production
 - Provider must be configured before Smart AI can answer. The provider is not selected or configured in this repository.
 
 ### Agency and business recruitment
-- Organization/workspace onboarding, role-based membership, one-time email-bound invitations and invitation revocation.
+- Organization/workspace onboarding, role-based membership, one-time email-bound invitations, member/invitation lists and invitation revocation.
 - Workspace members and pending invitations can be viewed by authorized members/managers.
 - Agencies can create draft requisitions, maintain organization-owned candidate records and manage hiring pipeline stages.
 - Internal hiring notes are stored against pipeline applications and can be reviewed by authorized workspace members.
@@ -55,6 +55,7 @@ This document describes the current feature branch. It does not imply production
 - Reward ledger tiers: ₹100 / ₹200 / ₹300 / ₹500 for 1 / 3 / 6 / 12 month purchases.
 - Reward creation is idempotent and checks that the referrer was an active subscriber at the referred customer's verified purchase time.
 - The verified-purchase processor is an integration contract for a future payment-provider webhook. No payment provider, checkout, webhook verification or payout service is configured yet.
+- Master Owner has a read-only referral reward audit view; manual payout/ledger mutation is not exposed.
 
 ### Existing foundations preserved
 - Master Owner identity/security controls.
