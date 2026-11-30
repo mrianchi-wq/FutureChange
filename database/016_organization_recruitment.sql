@@ -69,3 +69,17 @@ COMMENT ON TABLE organization_job_requisitions IS 'Agency/business-owned job req
 COMMENT ON TABLE agency_candidates IS 'Agency-owned recruitment records. These are separate from applicant-owned personal career profiles.';
 COMMENT ON TABLE agency_candidate_applications IS 'Organization-owned candidate pipeline records, scoped to one workspace.';
 COMMENT ON TABLE agency_application_notes IS 'Organization-owned recruiter notes; never written into an individual applicant personal profile.';
+
+CREATE TABLE agency_candidate_applicant_links (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  candidate_id uuid NOT NULL,
+  applicant_user_id uuid NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+  data_access_grant_id uuid NOT NULL REFERENCES data_access_grants(id) ON DELETE RESTRICT,
+  linked_by_user_id uuid NOT NULL REFERENCES app_users(id),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY (candidate_id,workspace_id) REFERENCES agency_candidates(id,workspace_id) ON DELETE CASCADE,
+  UNIQUE (candidate_id,applicant_user_id)
+);
+CREATE INDEX idx_agency_candidate_applicant_link ON agency_candidate_applicant_links(workspace_id,applicant_user_id);
+COMMENT ON TABLE agency_candidate_applicant_links IS 'Links agency-owned candidate records to an individual applicant only while backed by an explicit, revocable data access grant.';
