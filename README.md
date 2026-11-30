@@ -2,37 +2,57 @@
 
 **Build Your Career. Shape Your Future.**
 
-Stage 2 development foundation for the FutureChange AI Career & Recruitment Technology platform.
+FutureChange is an AI Career & Recruitment Technology platform for individual applicants and recruitment agencies/businesses.
 
-## Current development status
-- Active development is on `stage-2-security-foundation`; `main` is intentionally preserved.
-- Authentication, Master Owner security controls, workspace/organization onboarding, invitation workflows, individual data-access consent, and applicant-controlled automation permissions have development implementations.
-- Automated CI checks TypeScript, API tests, API/web builds, and additive migrations against a disposable PostgreSQL 16 database.
-- **Not production-ready:** PostgreSQL Row-Level Security (RLS) is not enabled; a restricted runtime database role is not configured; no persistent database, hosting, cloud resource, or deployment is configured.
-- The job-application agent does not submit applications yet. Submission workers, source integrations, submission-time quota enforcement, and tracking/notification workflows remain future work.
-- Shared production rate limiting, complete CSRF/origin controls, backup/restore testing, and independent security review remain release blockers.
+## Active development status
 
-See [Stage 2 Security Implementation Plan](docs/SECURITY-IMPLEMENTATION-PLAN.md) and [Tenant Isolation Rollout](docs/TENANT-ISOLATION-ROLLOUT.md) for implementation details and release gates.
+- Active feature branch: `feature/stage-a-cv-resume-engine`, based on the Master Owner security foundation. The `main` branch remains intentionally preserved.
+- Applicant CV/resume editor, private profile storage, version history and restore, modern/classic A4 print-to-PDF layouts, and CV/job-description analysis are implemented in the feature branch.
+- Applicant portfolio builder supports private drafts and explicit public publishing.
+- Approved Greenhouse and Lever public job-board source ingestion and deterministic job matching are implemented. Master Owner source approval is required.
+- Applicant application permissions, pause/revoke controls, manual application tracking, applicant-reported status history, and durable in-app notifications/preferences are implemented.
+- Smart AI conversation storage and read-only career workspace tools are implemented. A private AI provider must be configured before replies work.
+- Direct referral attribution/reward ledger rules and organization/recruitment workspace foundations are implemented.
+- GitHub Actions runs TypeScript checks, API tests, web/API builds and ordered PostgreSQL migration tests.
+- A Capacitor Android wrapper configuration, installable web manifest and Android debug-APK workflow have been added. The Android application ID `com.futurechange.app` is provisional pending final owner confirmation.
+
+## Not production-ready
+
+- Automatic employer application submission remains disabled. No submission worker or complete employer-specific application integrations are active.
+- Employer response ingestion, email/SMS/push delivery, payment checkout/webhooks/payouts, and production Smart AI provider credentials are not configured.
+- Full B2B agency workflows remain in development.
+- PostgreSQL RLS and a restricted runtime database role are not yet enabled.
+- No production database, API/web hosting, domain, private storage, or release signing configuration has been provisioned.
+- A debug APK is not a signed Play Store release and cannot operate against a live backend until a production API URL is configured.
+
+See [Implementation Status](docs/FUTURECHANGE-IMPLEMENTATION-STATUS.md), [Roadmap](docs/ROADMAP.md), [Security Implementation Plan](docs/SECURITY-IMPLEMENTATION-PLAN.md), and [Google AI Studio ↔ GitHub Sync](docs/GOOGLE-AI-STUDIO-GITHUB-SYNC.md).
 
 ## Structure
+
 - `apps/web`: React + TypeScript web application
 - `apps/api`: Node.js + TypeScript API
 - `packages/shared`: shared API types
-- `database`: PostgreSQL foundation schema
+- `database`: PostgreSQL schema and additive migrations
 - `docs`: architecture, security, approvals and roadmap
+- `capacitor.config.ts`: Android wrapper configuration
 
 ## Prerequisites
-Node.js 20+, npm 10+, Docker (optional for local PostgreSQL).
+
+Node.js 22+, npm 10+, Java 17 and Android SDK for Android builds. Docker is optional for local PostgreSQL.
 
 ## Local setup
+
 1. Copy `.env.example` to `.env` and review every value.
-2. Install dependencies: `npm install`
-3. Run web and API in development: `npm run dev`
-4. Optional database: `docker compose up -d db`
+2. Install dependencies: `npm install`.
+3. Configure `DATABASE_URL` for the API and apply migrations 001–016 to a development database.
+4. Run web and API in development: `npm run dev`.
+5. Build the web app: `npm run build --workspace @futurechange/web`.
+6. Generate/sync the Android wrapper: `npm run android:prepare`, then `npm run android:sync`.
+
+The GitHub Actions workflow `.github/workflows/android-preview.yml` builds a debug APK and publishes it as a temporary workflow artifact. Set the repository variable `FUTURECHANGE_API_BASE_URL` to a deployed HTTPS API origin before expecting the APK to connect to a live backend.
 
 Do not put credentials or production data in this repository.
 
-## Approval boundary
-This package is prepared locally. Creating a remote repository, pushing commits,
-connecting cloud services, changing approved requirements, provisioning resources,
-and deploying require explicit owner approval.
+## Release boundary
+
+Development code can be prepared and tested on the feature branch. Production cloud provisioning, payment-provider selection, final Android application ID/signing, external identity providers and production deployment require the corresponding owner decisions and secure configuration.
