@@ -29,7 +29,7 @@ test("tenant transaction sets authenticated user context locally and commits", a
   assert.equal(result, "completed");
   assert.equal(stub.statements[0].sql, "BEGIN");
   assert.match(stub.statements[1].sql, /set_config\('app.current_user_id', \$1, true\)/);
-  assert.deepEqual(stub.statements[1].params, [USER_ID]);
+  assert.deepEqual(stub.statements[1].params, [USER_ID, "false"]);
   assert.equal(stub.statements.at(-1)?.sql, "COMMIT");
   assert.equal(stub.isReleased(), true);
 });
@@ -56,4 +56,11 @@ test("tenant transaction rejects invalid user IDs before acquiring a client", as
     /valid authenticated user ID/
   );
   assert.equal(acquired, false);
+});
+
+test("tenant transaction can set a verified Master Owner context", async () => {
+  const stub = poolStub();
+  await withUserTransaction(stub.pool, USER_ID, async () => "owner-action", { isMasterOwner: true });
+  assert.deepEqual(stub.statements[1].params, [USER_ID, "true"]);
+  assert.match(stub.statements[1].sql, /set_config\('app.is_master_owner', \$2, true\)/);
 });
