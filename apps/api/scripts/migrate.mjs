@@ -40,6 +40,8 @@ try {
       throw error;
     }
   }
+  await client.query("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO futurechange_runtime");
+  await client.query("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO futurechange_runtime");
   const appLoginRole = (process.env.APP_DATABASE_LOGIN_ROLE ?? "").trim();
   if (appLoginRole) {
     if (!/^[a-z_][a-z0-9_]*$/i.test(appLoginRole)) throw new Error("APP_DATABASE_LOGIN_ROLE must be a valid PostgreSQL role name.");
