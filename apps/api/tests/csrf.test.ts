@@ -40,3 +40,22 @@ test("CSRF protection rejects missing token and untrusted Origin", async () => {
     else process.env.APP_ALLOWED_ORIGINS = previousOrigins;
   }
 });
+
+test("CORS preflight is limited to configured browser and Android origins", async () => {
+  const previousOrigins = process.env.APP_ALLOWED_ORIGINS;
+  process.env.APP_ALLOWED_ORIGINS = "https://futurechange.test,https://localhost,capacitor://localhost";
+  const app = Fastify({ logger: false });
+  await registerCsrfProtection(app);
+  try {
+    const allowed = await app.inject({ method: "OPTIONS", url: "/auth/login", headers: { origin: "https://localhost", "access-control-request-method": "POST" } });
+    assert.equal(allowed.statusCode, 204);
+    assert.equal(allowed.headers["access-control-allow-origin"], "https://localhost");
+    assert.equal(allowed.headers["access-control-allow-credentials"], "true");
+    const blocked = await app.inject({ method: "OPTIONS", url: "/auth/login", headers: { origin: "https://attacker.test" } });
+    assert.equal(blocked.statusCode, 403);
+  } finally {
+    await app.close();
+    if (previousOrigins === undefined) delete process.env.APP_ALLOWED_ORIGINS;
+    else process.env.APP_ALLOWED_ORIGINS = previousOrigins;
+  }
+});
