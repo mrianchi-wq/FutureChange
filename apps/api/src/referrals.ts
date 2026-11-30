@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
+import type { FastifyInstance } from "fastify";
 import { loadSession } from "./auth.js";
 import { withUserTransaction } from "./tenant-context.js";
 import { createApplicantNotification } from "./notification-service.js";
@@ -59,14 +60,17 @@ export async function registerReferralRoutes(app:FastifyInstance,pool:Pool):Prom
   app.get("/referrals/me",async(request,reply)=>{
     const user=await loadSession(pool,request);if(!user)return reply.code(401).send({error:"Authentication required."});
     try{
-      const referralCode=await ensureCode(pool,user.id);
+      const active=await withUserTransaction(pool,user.id,async client=>{
+        const r=await client.query("SELECT EXISTS(SELECT 1 FROM verified_subscription_accounts WHERE applicant_user_id=$1 AND status='active' AND current_period_end>now()) AS active_subscriber",[user.id]);
+        return Boolean(r.rows[0]?.active_subscriber);
+      });
+      const referralCode=active?await ensureCode(pool,user.id):null;
       const data=await withUserTransaction(pool,user.id,async client=>{
         const referrals=await client.query("SELECT a.referred_user_id,a.attributed_at,COALESCE(r.status,'awaiting_purchase') AS reward_status,r.reward_amount_paise,r.plan_code FROM referral_attributions a LEFT JOIN referral_reward_ledger r ON r.referred_user_id=a.referred_user_id WHERE a.referrer_user_id=$1 ORDER BY a.attributed_at DESC LIMIT 100",[user.id]);
         const rewards=await client.query("SELECT id,plan_code,reward_amount_paise,status,created_at,paid_at FROM referral_reward_ledger WHERE referrer_user_id=$1 ORDER BY created_at DESC LIMIT 100",[user.id]);
-        const subscription=await client.query("SELECT EXISTS(SELECT 1 FROM verified_subscription_accounts WHERE applicant_user_id=$1 AND status='active' AND current_period_end>now()) AS active_subscriber",[user.id]);
-        return {referrals:referrals.rows,rewards:rewards.rows,activeSubscriber:Boolean(subscription.rows[0]?.active_subscriber)};
+        return {referrals:referrals.rows,rewards:rewards.rows,activeSubscriber:active};
       });
-      return reply.send({referralCode,...data,rewardTiers:{1_month:10000,3_months:20000,6_months:30000,12_months:50000},currency:"INR",rule:"Direct referrals only. The referrer must be an active paying subscriber when the referred customer completes a verified purchase."});
+      return reply.send({referralCode,...data,rewardTiers:{1_month:10000,3_months:20000,6_months:30000,12_months:50000},currency:"INR",rule:"Only active paying subscribers can refer. Rewards are direct-only and created after a verified purchase if the referrer is still active at purchase time."});
     }catch(error){return reply.code(500).send({error:error instanceof Error?error.message:"Referral details unavailable."});}
   });
 
@@ -77,8 +81,8 @@ export async function registerReferralRoutes(app:FastifyInstance,pool:Pool):Prom
     const user=await loadSession(pool,request);if(!user)return reply.code(401).send({error:"Authentication required."});
     const code=request.body.referralCode.trim().toUpperCase();
     const result=await withUserTransaction(pool,user.id,async client=>{
-      const referrer=await client.query("SELECT applicant_user_id FROM referral_codes WHERE referral_code=$1 AND status='active'",[code]);
-      if(!referrer.rowCount)return {error:"Referral code not found or inactive."};
+      const referrer=await client.query("SELECT c.applicant_user_id FROM referral_codes c WHERE c.referral_code=$1 AND c.status='active' AND EXISTS(SELECT 1 FROM verified_subscription_accounts s WHERE s.applicant_user_id=c.applicant_user_id AND s.status='active' AND s.current_period_end>now())",[code]);
+      if(!referrer.rowCount)return {error:"Referral code not found or the referrer is not an active subscriber."};
       const referrerId=referrer.rows[0].applicant_user_id as string;
       if(referrerId===user.id)return {error:"You cannot use your own referral code."};
       const purchase=await client.query("SELECT id FROM verified_subscription_purchases WHERE applicant_user_id=$1 LIMIT 1",[user.id]);
