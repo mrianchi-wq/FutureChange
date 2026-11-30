@@ -24,7 +24,7 @@ const emptyResume: ResumeData = {
 function cleanText(value: unknown, max: number): string {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
 }
-function normalizeResume(value: unknown): ResumeData {
+export function normalizeResume(value: unknown): ResumeData {
   const raw = value && typeof value === "object" ? value as Record<string, unknown> : {};
   const list = <T extends Record<string, unknown>>(key: string, fields: string[], limits: number[]): T[] => {
     const input = Array.isArray(raw[key]) ? raw[key] as unknown[] : [];
