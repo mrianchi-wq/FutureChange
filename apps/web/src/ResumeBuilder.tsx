@@ -12,7 +12,7 @@ async function csrfToken() {
   const r = await fetch(`${API_BASE}/auth/csrf`, { credentials: "include" });
   const d = await r.json().catch(() => null);
   if (!r.ok || typeof d?.token !== "string") throw new Error("Secure request setup failed.");
-  csrf = d.token; return csrf;
+  csrf = d.token; return d.token as string;
 }
 async function request(path: string, method = "GET", body?: unknown) {
   const headers: Record<string,string> = {};
