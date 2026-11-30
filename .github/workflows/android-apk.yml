@@ -9,6 +9,12 @@ on:
       - ".github/workflows/android-apk.yml"
       - "package.json"
   workflow_dispatch:
+    inputs:
+      release:
+        description: Build a signed release APK (requires owner-managed GitHub secrets)
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -32,6 +38,8 @@ jobs:
       - name: Install dependencies
         run: npm install
       - name: Build shared React application
+        env:
+          VITE_API_BASE_URL: ${{ vars.FUTURECHANGE_API_BASE_URL }}
         run: npm run build --workspace @futurechange/web
       - name: Generate Android wrapper
         working-directory: apps/web
@@ -39,6 +47,22 @@ jobs:
       - name: Synchronize web assets and native plugins
         working-directory: apps/web
         run: npx cap sync android
+      - name: Disable Android app-data backup for credential safety
+        working-directory: apps/web/android
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("app/src/main/AndroidManifest.xml")
+          s = p.read_text()
+          if re.search(r'android:allowBackup="[^"]+"', s):
+              s = re.sub(r'android:allowBackup="[^"]+"', 'android:allowBackup="false"', s)
+          else:
+              s = s.replace("<application", '<application android:allowBackup="false"', 1)
+          if 'android:allowBackup="false"' not in s:
+              raise SystemExit("Could not enforce allowBackup=false")
+          p.write_text(s)
+          PY
       - name: Assemble Android debug APK
         working-directory: apps/web/android
         run: ./gradlew --no-daemon assembleDebug
@@ -49,3 +73,84 @@ jobs:
           path: apps/web/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
+  build-signed-release:
+    if: ${{ inputs.release == true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      VITE_API_BASE_URL: ${{ vars.FUTURECHANGE_API_BASE_URL }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Verify owner-controlled release configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$ANDROID_KEYSTORE_BASE64"
+          test -n "$ANDROID_KEYSTORE_PASSWORD"
+          test -n "$ANDROID_KEY_ALIAS"
+          test -n "$ANDROID_KEY_PASSWORD"
+          test -n "$VITE_API_BASE_URL"
+          case "$VITE_API_BASE_URL" in https://*) ;; *) echo "API URL must use HTTPS"; exit 1;; esac
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install dependencies
+        run: npm install
+      - name: Build production web assets
+        run: npm run build --workspace @futurechange/web
+      - name: Generate Android project
+        working-directory: apps/web
+        run: npx cap add android
+      - name: Sync native plugins
+        working-directory: apps/web
+        run: npx cap sync android
+      - name: Disable Android app-data backup
+        working-directory: apps/web/android
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("app/src/main/AndroidManifest.xml")
+          s = p.read_text()
+          s = re.sub(r'android:allowBackup="[^"]+"', 'android:allowBackup="false"', s) if 'android:allowBackup=' in s else s.replace("<application", '<application android:allowBackup="false"', 1)
+          if 'android:allowBackup="false"' not in s: raise SystemExit("Backup policy not applied")
+          p.write_text(s)
+          PY
+      - name: Assemble release APK
+        working-directory: apps/web/android
+        run: ./gradlew --no-daemon assembleRelease
+      - name: Sign and verify release APK
+        working-directory: apps/web/android
+        shell: bash
+        run: |
+          set -euo pipefail
+          BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/futurechange-release.keystore"
+          UNSIGNED="app/build/outputs/apk/release/app-release-unsigned.apk"
+          test -f "$UNSIGNED"
+          "$BUILD_TOOLS/zipalign" -p -f 4 "$UNSIGNED" "$RUNNER_TEMP/futurechange-aligned.apk"
+          "$BUILD_TOOLS/apksigner" sign --ks "$RUNNER_TEMP/futurechange-release.keystore" --ks-key-alias "$ANDROID_KEY_ALIAS" --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD --out "$RUNNER_TEMP/FutureChange-release.apk" "$RUNNER_TEMP/futurechange-aligned.apk"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$RUNNER_TEMP/FutureChange-release.apk"
+          sha256sum "$RUNNER_TEMP/FutureChange-release.apk" | tee "$RUNNER_TEMP/FutureChange-release.apk.sha256"
+          rm -f "$RUNNER_TEMP/futurechange-release.keystore"
+      - name: Upload signed release APK and checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: futurechange-android-release-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/FutureChange-release.apk
+            ${{ runner.temp }}/FutureChange-release.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
