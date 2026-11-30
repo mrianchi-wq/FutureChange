@@ -21,7 +21,16 @@ const tools = [
   {type:"function",function:{name:"record_manual_application",description:"Only when the user explicitly says they have already applied and asks you to record or track it, create a manual application record. This does not submit an application.",parameters:{type:"object",required:["jobTitle"],additionalProperties:false,properties:{jobTitle:{type:"string"},employerName:{type:"string"},jobLocation:{type:"string"},jobUrl:{type:"string"}}}}}
 ];
 
-async function runTool(pool:Pool,userId:string,name:string):Promise<unknown>{
+function explicitlyRequestedWriteTool(name:string,message:string):boolean {
+  const text=message.toLocaleLowerCase();
+  if(name==="save_resume_draft") return /\b(save|create|draft|rewrite|edit|update|improve)\b/.test(text) && /\b(cv|resume)\b/.test(text);
+  if(name==="add_portfolio_entry") return /\b(add|create|save|include)\b/.test(text) && /\bportfolio\b/.test(text);
+  if(name==="save_job_preferences") return /\b(save|set|update|change)\b/.test(text) && /\b(job preferences|job search|job filters)\b/.test(text);
+  if(name==="record_manual_application") return /\b(record|log|track|add)\b/.test(text) && /\b(applied|application)\b/.test(text);
+  return false;
+}
+
+async function runTool(pool:Pool,userId:string,name:string,args:Record<string,unknown>={},allowWrite=false):Promise<unknown>{
   return withUserTransaction(pool,userId,async client=>{
     if(name==="get_resume_profile"){
       const r=await client.query("SELECT profile_name,profile_data,version,updated_at FROM applicant_resume_profiles WHERE applicant_user_id=$1",[userId]);
@@ -43,6 +52,72 @@ async function runTool(pool:Pool,userId:string,name:string):Promise<unknown>{
       const scope=p.rows[0].scope as JobMatchScope;
       const r=await client.query("SELECT v.id,v.source_key,v.title,v.employer_name,v.location,v.work_mode,v.employment_type,v.description,v.keywords,v.salary_min,v.salary_currency,v.job_url,v.source_verified_at FROM job_vacancies v JOIN job_source_registry s ON s.source_key=v.source_key WHERE v.status='open' AND s.status='approved' AND s.terms_reviewed_at IS NOT NULL AND v.source_verified_at>=now()-interval '30 days' AND (v.expires_at IS NULL OR v.expires_at>now()) AND v.source_key=ANY($1::text[]) ORDER BY v.updated_at DESC LIMIT 200",[scope.approvedSources]);
       return {matches:rankVacancies(scope,r.rows as VacancyCandidate[]).slice(0,15).map(m=>({title:m.vacancy.title,employer:m.vacancy.employer_name,location:m.vacancy.location,workMode:m.vacancy.work_mode,employmentType:m.vacancy.employment_type,matchScore:m.score,reasons:m.reasons,url:m.vacancy.job_url}))};
+    }
+    if(["save_resume_draft","add_portfolio_entry","save_job_preferences","record_manual_application"].includes(name) && !allowWrite){
+      return {error:"I can only make that change when you explicitly ask me to save or record it. Nothing was changed."};
+    }
+    if(name==="save_resume_draft"){
+      const current=await client.query("SELECT profile_data FROM applicant_resume_profiles WHERE applicant_user_id=$1",[userId]);
+      const merged={...(current.rows[0]?.profile_data??{}),...args};
+      const profileData=normalizeResume(merged);
+      if(!profileData.fullName)return {error:"I need your full name before I can save a CV draft. I will not invent personal details."};
+      const result=await client.query(
+        "INSERT INTO applicant_resume_profiles(applicant_user_id,profile_name,profile_data) VALUES($1,'My Resume',$2::jsonb) ON CONFLICT(applicant_user_id) DO UPDATE SET profile_data=EXCLUDED.profile_data,version=applicant_resume_profiles.version+1,updated_at=now() RETURNING id,profile_name,profile_data,version,updated_at",
+        [userId,JSON.stringify(profileData)]
+      );
+      const saved=result.rows[0];
+      await client.query("INSERT INTO applicant_resume_profile_versions(profile_id,applicant_user_id,version,profile_name,profile_data) VALUES($1,$2,$3,$4,$5::jsonb) ON CONFLICT(profile_id,version) DO NOTHING",[saved.id,userId,saved.version,saved.profile_name,JSON.stringify(saved.profile_data)]);
+      return {saved:true,version:saved.version,profile:saved.profile_data,message:"Saved a private CV draft. Review it in the CV & Resume Builder before exporting or sharing."};
+    }
+    if(name==="add_portfolio_entry"){
+      const title=typeof args.title==="string"?args.title.trim().slice(0,180):"";
+      const itemType=typeof args.itemType==="string"?args.itemType:"";
+      const allowed=["project","experience","certificate","education","link","achievement"];
+      const description=typeof args.description==="string"?args.description.trim().slice(0,4000):"";
+      const externalUrl=typeof args.externalUrl==="string"?args.externalUrl.trim():"";
+      if(!title||!allowed.includes(itemType))return {error:"A valid portfolio title and entry type are required."};
+      if(externalUrl&&!/^https?:\/\/[^\s]+$/i.test(externalUrl))return {error:"Portfolio links must use HTTP or HTTPS."};
+      const privateSlug="private-"+userId.replace(/-/g,"");
+      await client.query("INSERT INTO applicant_portfolios(applicant_user_id,title,slug,visibility,status) VALUES($1,'My Portfolio',$2,'private','draft') ON CONFLICT(applicant_user_id) DO NOTHING",[userId,privateSlug]);
+      const p=await client.query("SELECT id FROM applicant_portfolios WHERE applicant_user_id=$1",[userId]);
+      const item=await client.query("INSERT INTO applicant_portfolio_items(portfolio_id,applicant_user_id,title,item_type,description,external_url,display_order) VALUES($1,$2,$3,$4,$5,$6,COALESCE((SELECT max(display_order)+1 FROM applicant_portfolio_items WHERE portfolio_id=$1),0)) RETURNING id,title,item_type,description,external_url",[p.rows[0].id,userId,title,itemType,description,externalUrl||null]);
+      return {saved:true,item:item.rows[0],visibility:"private",message:"Added this entry to your private portfolio. It has not been published."};
+    }
+    if(name==="save_job_preferences"){
+      const list=(value:unknown)=>Array.isArray(value)?value.filter((item):item is string=>typeof item==="string").map(item=>item.trim()).filter(Boolean).slice(0,50):[];
+      const jobTitles=list(args.jobTitles),locations=list(args.locations);
+      const workModes=list(args.workModes).filter(mode=>["remote","hybrid","on_site"].includes(mode));
+      if(!jobTitles.length||!locations.length||!workModes.length)return {error:"At least one job title, location and work mode are required."};
+      const approvedSources=list(args.approvedSources);
+      if(approvedSources.length){
+        const approved=await client.query("SELECT source_key FROM job_source_registry WHERE status='approved' AND terms_reviewed_at IS NOT NULL AND source_key=ANY($1::text[])",[approvedSources]);
+        const keys=new Set(approved.rows.map(row=>row.source_key));
+        if(approvedSources.some(key=>!keys.has(key)))return {error:"One or more selected job sources are not approved."};
+      }
+      const resume=await client.query("SELECT version FROM applicant_resume_profiles WHERE applicant_user_id=$1",[userId]);
+      const scope={
+        jobTitles,keywords:list(args.keywords),locations,workModes,
+        employmentTypes:list(args.employmentTypes),excludedEmployers:list(args.excludedEmployers),
+        approvedSources,approvedProfileVersion:typeof args.approvedProfileVersion==="string"?args.approvedProfileVersion.slice(0,80):"profile-v"+(resume.rows[0]?.version??1),
+        ...(typeof args.minimumSalary==="number"&&args.minimumSalary>=0?{minimumSalary:args.minimumSalary}:{}),
+        ...(typeof args.salaryCurrency==="string"&&/^[A-Z]{3}$/.test(args.salaryCurrency)?{salaryCurrency:args.salaryCurrency}:{})
+      };
+      if(scope.minimumSalary!==undefined&&!scope.salaryCurrency)return {error:"A three-letter salary currency is required when a minimum salary is set."};
+      await client.query("INSERT INTO applicant_job_preferences(applicant_user_id,scope) VALUES($1,$2::jsonb) ON CONFLICT(applicant_user_id) DO UPDATE SET scope=EXCLUDED.scope,updated_at=now()",[userId,JSON.stringify(scope)]);
+      return {saved:true,preferences:scope,message:"Saved your job search preferences. This does not authorize or submit job applications."};
+    }
+    if(name==="record_manual_application"){
+      const jobTitle=typeof args.jobTitle==="string"?args.jobTitle.trim().slice(0,240):"";
+      const employer=typeof args.employerName==="string"?args.employerName.trim().slice(0,200):"";
+      const location=typeof args.jobLocation==="string"?args.jobLocation.trim().slice(0,240):"";
+      const url=typeof args.jobUrl==="string"?args.jobUrl.trim():"";
+      if(!jobTitle)return {error:"A job title is required to record an application."};
+      if(url&&!/^https?:\/\/[^\s]+$/i.test(url))return {error:"The job URL must use HTTP or HTTPS."};
+      const inserted=await client.query("INSERT INTO job_application_records(applicant_user_id,source_key,job_title,employer_name,job_location,job_url,status,submission_mode,idempotency_key,submitted_at,status_source) VALUES($1,'manual',$2,$3,$4,$5,'submitted','manual',$6,now(),'applicant_reported') RETURNING id,job_title,employer_name,status,submitted_at",[userId,jobTitle,employer||null,location||null,url||null,"manual:"+randomUUID()]);
+      const row=inserted.rows[0];
+      await client.query("INSERT INTO job_application_events(application_id,applicant_user_id,event_type,to_status,source_key,details) VALUES($1,$2,'manual_application_recorded','submitted','manual',$3::jsonb)",[row.id,userId,JSON.stringify({reportedBy:"applicant"})]);
+      await createApplicantNotification(client,userId,"application","Application added to your tracker",jobTitle+" was recorded as submitted based on your report.",{applicationId:row.id,status:"submitted"});
+      return {recorded:true,application:row,submissionMode:"manual",message:"Recorded your report only. FutureChange did not submit the application."};
     }
     return {error:"Tool is not available."};
   });
