@@ -4,6 +4,10 @@ import App from "./App";
 import { ThemeProvider } from "./ThemeProvider";
 import "./style.css";
 
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => undefined));
+}
+
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode><ThemeProvider><App /></ThemeProvider></React.StrictMode>
 );
