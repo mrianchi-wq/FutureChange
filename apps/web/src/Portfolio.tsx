@@ -71,7 +71,7 @@ export default function PortfolioBuilder() {
     <label className="resume-field">Share name<input value={slug} onChange={e=>setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g,"-"))} placeholder="your-name" maxLength={80}/></label>
     <label className="resume-field">Introduction<textarea rows={4} value={introduction} onChange={e=>setIntroduction(e.target.value)} maxLength={3000}/></label>
     <div className="resume-grid">
-      <label className="resume-field">Visibility<select value={visibility} onChange={e=>setVisibility(e.target.value as "private"|"public")}><option value="private">Private</option><option value="public">Public</option></select></label>
+      <label className="resume-field">Visibility<select value={visibility} onChange={e=>{const value=e.target.value as "private"|"public";setVisibility(value);if(value==="private")setStatus("draft");}}><option value="private">Private</option><option value="public">Public</option></select></label>
       <label className="resume-field">Status<select value={status} onChange={e=>setStatus(e.target.value as "draft"|"published")}><option value="draft">Draft</option><option value="published" disabled={visibility!=="public"}>Published</option></select></label>
     </div>
     <button type="button" onClick={save} disabled={busy}>{busy?"Saving…":status==="published"?"Save & Publish":"Save Portfolio"}</button>
