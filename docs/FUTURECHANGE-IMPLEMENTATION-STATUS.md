@@ -26,9 +26,11 @@ This document describes the current feature branch. It does not imply production
 - Existing deterministic job matching returns match scores and explanations.
 
 ### Notifications
-- Durable in-app inbox, unread count, read and read-all actions.\n- Applicant controls for application, automation, account and referral notification categories.
+- Durable in-app inbox, unread count, read and read-all actions.
+- Applicant controls for application, automation, account and referral notification categories.
 - Category preferences are available through the API.
-- Automation permission grant, pause and revoke create in-app notifications.\n- Applicants can record applications they submitted themselves, update their reported status, and view application activity history; these are explicitly applicant-reported, not employer-confirmed events.
+- Automation permission grant, pause and revoke create in-app notifications.
+- Applicants can record applications they submitted themselves, update their reported status, and view application activity history; these are explicitly applicant-reported, not employer-confirmed events.
 - External email and push delivery are not configured.
 
 ### Smart AI
