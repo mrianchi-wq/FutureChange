@@ -20,6 +20,7 @@ async function apiRequest(path: string, body?: Record<string, string>) {
 export default function App() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [ownerEntryOpen, setOwnerEntryOpen] = useState(false);
   const [owner, setOwner] = useState<OwnerUser | null>(null);
   const [pin, setPin] = useState("");
   const [confirmPin, setConfirmPin] = useState("");
@@ -27,7 +28,7 @@ export default function App() {
   const [verifyPin, setVerifyPin] = useState("");
   const [grantScope, setGrantScope] = useState("platform.settings.manage");
   const [grantIssued, setGrantIssued] = useState(false);
-  const [message, setMessage] = useState("Sign in with your Master Owner account to configure your Security PIN.");
+  const [message, setMessage] = useState("Sign in to your FutureChange account.");
   const [busy, setBusy] = useState(false);
   const [pinCreated, setPinCreated] = useState(false);
   const [sessions, setSessions] = useState<Array<{ id: string; created_at: string; last_seen_at: string; expires_at: string; user_agent: string | null; current: boolean }>>([]);
@@ -68,7 +69,7 @@ export default function App() {
     setBusy(true);
     setMessage("");
     try {
-      const { response, data } = await apiRequest("/auth/login", { email, password });
+      const { response, data } = await apiRequest(ownerEntryOpen ? "/auth/owner/login" : "/auth/login", { email, password });
       setPassword("");
       if (!response.ok) throw new Error(data?.error ?? "Sign-in failed.");
       const session = await apiRequest("/auth/me");
@@ -290,6 +291,7 @@ export default function App() {
     setBusy(true);
     try { await apiRequest("/auth/logout", {}); } finally {
       setOwner(null);
+      setOwnerEntryOpen(false);
       setPin("");
       setConfirmPin("");
       setSetupPassword("");
@@ -320,7 +322,7 @@ export default function App() {
     <main className="shell">
       <nav className="nav">
         <div className="brand"><span className="mark">F</span> FUTURECHANGE</div>
-        <div className="nav-tools"><span className="nav-note">{owner?.role === "master_owner" ? "MASTER OWNER SECURITY" : "AI CAREER ASSISTANT"}</span><ThemeSettings /></div>
+        <div className="nav-tools"><span className="nav-note">{owner?.role === "master_owner" ? "MASTER OWNER SECURITY" : "AI CAREER ASSISTANT"}</span><details className="owner-entry-menu"><summary>Settings</summary><div className="owner-entry-menu-content"><ThemeSettings /><button type="button" className="secondary" onClick={() => { setOwnerEntryOpen(value => !value); setPassword(""); setMessage(ownerEntryOpen ? "Sign in to your FutureChange account." : "Private Master Owner sign-in."); }}>{ownerEntryOpen ? "Return to account sign-in" : "Master Owner sign-in"}</button></div></details></div>
       </nav>
       <section className="security-panel">
         <p className="eyebrow">{owner?.role === "master_owner" ? "PRIVATE ADMINISTRATION" : "YOUR CAREER WORKSPACE"}</p>
@@ -339,7 +341,7 @@ export default function App() {
             <input id="owner-password" type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} />
             <button type="submit" disabled={busy}>{busy ? "Checking…" : "Sign in securely"}</button>
           </form>
-          <section className="security-tools">
+          {ownerEntryOpen && <section className="security-tools">
             <h2>Recover Master Owner Account</h2>
             <p className="session-note">Use one unused offline recovery code that you generated earlier. Recovery codes cannot be emailed or retrieved by support.</p>
             <form className="security-form" onSubmit={recoverOwnerPassword}>
@@ -353,7 +355,7 @@ export default function App() {
               <input id="recovery-owner-confirm-password" type="password" autoComplete="new-password" minLength={12} maxLength={128} required value={recoveryConfirmPassword} onChange={e => setRecoveryConfirmPassword(e.target.value)} />
               <button type="submit" disabled={busy}>Recover Master Owner Password</button>
             </form>
-          </section>
+          </section>}
           </>
         ) : (
           owner.role === "master_owner" ? <div className="owner-session">
