@@ -8,7 +8,7 @@ const USER_ID="00000000-0000-4000-8000-000000000001";
 function fixture(authenticated=true){
  const statements:Array<{sql:string;params?:unknown[]}>=[];
  const pool={query:async(sql:string,params?:unknown[])=>{statements.push({sql,params});if(sql.includes("FROM auth_sessions s"))return authenticated?{rows:[{id:USER_ID,email:"applicant@example.com",display_name:"Applicant",role:null}],rowCount:1}:{rows:[],rowCount:0};return{rows:[],rowCount:1};},
- connect:async()=>({query:async(sql:string,params?:unknown[])=>{statements.push({sql,params});if(sql.includes("FROM applicant_notifications")&&sql.includes("count(*)"))return{rows:[{unread_count:2}],rowCount:1};return{rows:[],rowCount:1};},release:()=>undefined})} as unknown as Pool;
+ connect:async()=>({query:async(sql:string,params?:unknown[])=>{statements.push({sql,params});if(sql.includes("FROM applicant_notifications")&&sql.includes("count(*)"))return{rows:[{unread_count:2}],rowCount:1};if(sql.includes("UPDATE applicant_notifications"))return{rows:[],rowCount:0};return{rows:[],rowCount:1};},release:()=>undefined})} as unknown as Pool;
  return{pool,statements};
 }
 async function createApp(pool:Pool){const app=Fastify({logger:false});await registerNotificationRoutes(app,pool);return app;}
