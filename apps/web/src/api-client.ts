@@ -7,6 +7,7 @@ const REFRESH_KEY = "fc_mobile_refresh";
 
 type Tokens = { accessToken: string; refreshToken: string };
 let accessTokenMemory: string | null = null;
+let refreshInFlight: Promise<boolean> | null = null;
 
 function nativeApiUrl(path: string): string {
   if (!API_BASE || !/^https:\/\//i.test(API_BASE)) {
@@ -35,20 +36,25 @@ async function clearTokens(): Promise<void> {
 }
 
 async function refreshTokens(): Promise<boolean> {
-  const refreshToken = await secureGet(REFRESH_KEY);
-  if (!refreshToken) return false;
-  const response = await fetch(nativeApiUrl("/auth/mobile/refresh"), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ refreshToken })
-  });
-  if (!response.ok) {
-    await clearTokens();
-    return false;
-  }
-  const tokens = await response.json() as Tokens;
-  await saveTokens(tokens);
-  return true;
+  if (refreshInFlight) return refreshInFlight;
+  refreshInFlight = (async () => {
+    const refreshToken = await secureGet(REFRESH_KEY);
+    if (!refreshToken) return false;
+    const response = await fetch(nativeApiUrl("/auth/mobile/refresh"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refreshToken })
+    });
+    if (!response.ok) {
+      await clearTokens();
+      return false;
+    }
+    const tokens = await response.json() as Tokens;
+    await saveTokens(tokens);
+    return true;
+  })();
+  try { return await refreshInFlight; }
+  finally { refreshInFlight = null; }
 }
 
 async function nativeFetch(path: string, init: RequestInit = {}): Promise<Response> {
