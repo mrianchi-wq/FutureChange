@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import ApplicantAutomation from "./ApplicantAutomation";
 import ResumeBuilder from "./ResumeBuilder";
+import PortfolioBuilder, { PublicPortfolioPage } from "./Portfolio";
 import ThemeSettings from "./ThemeSettings";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
