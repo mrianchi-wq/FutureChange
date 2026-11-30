@@ -33,6 +33,9 @@ BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM pg_trigger
     WHERE tgname = 'audit_events_no_update' AND NOT tgisinternal
+  ) OR NOT EXISTS (
+    SELECT 1 FROM pg_trigger
+    WHERE tgname = 'audit_events_no_truncate' AND NOT tgisinternal
   ) THEN
     RAISE EXCEPTION 'Append-only audit event protection is missing';
   END IF;
