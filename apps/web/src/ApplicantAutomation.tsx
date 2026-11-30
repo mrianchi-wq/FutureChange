@@ -95,10 +95,6 @@ export default function ApplicantAutomation() {
   const [profileVersion, setProfileVersion] = useState("profile-v1");
   const [minimumSalary, setMinimumSalary] = useState("");
   const [salaryCurrency, setSalaryCurrency] = useState("INR");
-  const [dailyLimit, setDailyLimit] = useState(3);
-  const [weeklyLimit, setWeeklyLimit] = useState(10);
-  const [expiresAt, setExpiresAt] = useState("");
-  const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("Configure your job preferences before enabling automatic applications.");
   const [manualJobTitle,setManualJobTitle]=useState("");
@@ -192,66 +188,6 @@ export default function ApplicantAutomation() {
       await refresh();setMessage("Job search preferences saved. Matching is available; no applications have been submitted.");
     }catch(error){setMessage(error instanceof Error?error.message:"Could not save job preferences.");}
     finally{setBusy(false);}
-  }
-
-  async function grantPermission(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!consent) {
-      setMessage("Please read and confirm the advance-permission statement before continuing.");
-      return;
-    }
-    const titles = splitList(jobTitles);
-    const places = splitList(locations);
-    const sourceList = splitList(sources);
-    if (!titles.length || !places.length || !sourceList.length || !profileVersion.trim()) {
-      setMessage("Add at least one job title, location, approved source and profile version.");
-      return;
-    }
-    if (workModes.length === 0) {
-      setMessage("Select at least one work mode: remote, hybrid or on-site.");
-      return;
-    }
-    if (dailyLimit > weeklyLimit) {
-      setMessage("Your daily application limit cannot exceed your weekly limit.");
-      return;
-    }
-    setBusy(true);
-    setMessage("");
-    try {
-      const scope: Permission["scope"] = {
-        jobTitles: titles,
-        keywords: splitList(keywords),
-        locations: places,
-        workModes: workModes as Array<"remote" | "hybrid" | "on_site">,
-        employmentTypes: splitList(employmentTypes),
-        excludedEmployers: splitList(excludedEmployers),
-        approvedSources: sourceList,
-        approvedProfileVersion: profileVersion.trim()
-      };
-      if (minimumSalary.trim()) {
-        const salary = Number(minimumSalary);
-        if (!Number.isFinite(salary) || salary < 0) throw new Error("Enter a valid minimum salary.");
-        scope.minimumSalary = salary;
-        scope.salaryCurrency = salaryCurrency;
-      }
-      const payload = {
-        consentVersion: CONSENT_VERSION,
-        consentConfirmed: true,
-        scope,
-        maxApplicationsPerDay: dailyLimit,
-        maxApplicationsPerWeek: weeklyLimit,
-        ...(expiresAt ? { expiresAt: new Date(expiresAt).toISOString() } : {})
-      };
-      const { response, data } = await request("/job-applications/automation-permissions", "POST", payload);
-      if (!response.ok) throw new Error(data?.error ?? "Could not enable automation.");
-      setConsent(false);
-      await refresh();
-      setMessage("Your authorization is saved. Approved-source job matching is available; automatic submissions remain disabled until the submission worker is connected.");
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Could not save permission.");
-    } finally {
-      setBusy(false);
-    }
   }
 
   async function changePermission(id: string, action: "pause" | "revoke") {
