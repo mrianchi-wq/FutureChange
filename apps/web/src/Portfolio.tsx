@@ -29,6 +29,8 @@ export default function PortfolioBuilder() {
   const [itemType,setItemType]=useState("project");
   const [itemDescription,setItemDescription]=useState("");
   const [itemUrl,setItemUrl]=useState("");
+  const [editingItemId,setEditingItemId]=useState<string|null>(null);
+  const [editDraft,setEditDraft]=useState<{title:string;itemType:string;description:string;externalUrl:string}>({title:"",itemType:"project",description:"",externalUrl:""});
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState("Your portfolio starts private. Publishing is your choice.");
   async function load() {
@@ -57,6 +59,16 @@ export default function PortfolioBuilder() {
     } catch(e){setMessage(e instanceof Error?e.message:"Could not add item.");}
     finally{setBusy(false);}
   }
+  function startEdit(item:Item) { setEditingItemId(item.id);setEditDraft({title:item.title,itemType:item.item_type,description:item.description,externalUrl:item.external_url??""}); }
+  async function saveItemEdit(id:string) {
+    setBusy(true);
+    try {
+      const {response,data}=await api(`/portfolio/items/${id}`,"PATCH",{title:editDraft.title,itemType:editDraft.itemType,description:editDraft.description,externalUrl:editDraft.externalUrl||undefined,clearExternalUrl:!editDraft.externalUrl});
+      if(!response.ok)throw new Error(data?.error??"Could not update portfolio entry.");
+      setEditingItemId(null);await load();setMessage("Portfolio entry updated.");
+    }catch(e){setMessage(e instanceof Error?e.message:"Could not update entry.");}
+    finally{setBusy(false);}
+  }
   async function removeItem(id:string) {
     setBusy(true);
     try {const result=await api("/portfolio/items/"+id,"DELETE");if(!result.response.ok)throw new Error(result.data?.error??"Could not remove item.");await load();}
@@ -77,7 +89,19 @@ export default function PortfolioBuilder() {
     <button type="button" onClick={save} disabled={busy}>{busy?"Saving…":status==="published"?"Save & Publish":"Save Portfolio"}</button>
     {portfolio?.status==="published" && portfolio.visibility==="public" && <p>Public portfolio: <a href={shareUrl} target="_blank" rel="noreferrer">{shareUrl}</a></p>}
     <h3>Portfolio entries</h3>
-    {portfolio?.items.map(item=><article className="session-item" key={item.id}><strong>{item.title}</strong><p>{item.item_type}</p><p>{item.description}</p>{item.external_url&&<a href={item.external_url} target="_blank" rel="noreferrer">Open related link</a>}<button type="button" className="secondary" disabled={busy} onClick={()=>removeItem(item.id)}>Remove</button></article>)}
+    {portfolio?.items.map(item=><article className="session-item" key={item.id}>
+      {editingItemId===item.id ? <>
+        <label className="resume-field">Title<input value={editDraft.title} onChange={e=>setEditDraft(d=>({...d,title:e.target.value}))}/></label>
+        <label className="resume-field">Type<select value={editDraft.itemType} onChange={e=>setEditDraft(d=>({...d,itemType:e.target.value}))}><option value="project">Project</option><option value="experience">Experience</option><option value="certificate">Certificate</option><option value="education">Education</option><option value="achievement">Achievement</option><option value="link">Link</option></select></label>
+        <label className="resume-field">Description<textarea rows={3} value={editDraft.description} onChange={e=>setEditDraft(d=>({...d,description:e.target.value}))}/></label>
+        <label className="resume-field">Related URL<input type="url" value={editDraft.externalUrl} onChange={e=>setEditDraft(d=>({...d,externalUrl:e.target.value}))}/></label>
+        <button type="button" disabled={busy||!editDraft.title.trim()} onClick={()=>saveItemEdit(item.id)}>Save changes</button>
+        <button type="button" className="secondary" onClick={()=>setEditingItemId(null)}>Cancel</button>
+      </> : <>
+        <strong>{item.title}</strong><p>{item.item_type}</p><p>{item.description}</p>{item.external_url&&<a href={item.external_url} target="_blank" rel="noreferrer">Open related link</a>}
+        <div className="resume-actions"><button type="button" className="secondary" disabled={busy} onClick={()=>startEdit(item)}>Edit</button><button type="button" className="secondary" disabled={busy} onClick={()=>removeItem(item.id)}>Remove</button></div>
+      </>}
+    </article>)}
     <h3>Add an entry</h3>
     <label className="resume-field">Title<input value={itemTitle} onChange={e=>setItemTitle(e.target.value)} maxLength={180}/></label>
     <label className="resume-field">Type<select value={itemType} onChange={e=>setItemType(e.target.value)}><option value="project">Project</option><option value="experience">Experience</option><option value="certificate">Certificate</option><option value="education">Education</option><option value="achievement">Achievement</option><option value="link">Link</option></select></label>
