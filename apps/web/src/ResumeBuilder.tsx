@@ -1,0 +1,82 @@
+import { useEffect, useState } from "react";
+
+const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
+type Experience = { role: string; employer: string; location: string; startDate: string; endDate: string; details: string };
+type Education = { qualification: string; institution: string; year: string; details: string };
+type Certification = { name: string; issuer: string; year: string };
+type Resume = { fullName: string; email: string; phone: string; location: string; headline: string; summary: string; skills: string[]; experience: Experience[]; education: Education[]; certifications: Certification[] };
+const empty: Resume = { fullName: "", email: "", phone: "", location: "", headline: "", summary: "", skills: [], experience: [], education: [], certifications: [] };
+let csrf: string | null = null;
+async function csrfToken() {
+  if (csrf) return csrf;
+  const r = await fetch(`${API_BASE}/auth/csrf`, { credentials: "include" });
+  const d = await r.json().catch(() => null);
+  if (!r.ok || typeof d?.token !== "string") throw new Error("Secure request setup failed.");
+  csrf = d.token; return csrf;
+}
+async function request(path: string, method = "GET", body?: unknown) {
+  const headers: Record<string,string> = {};
+  if (body !== undefined) { headers["Content-Type"] = "application/json"; headers["x-csrf-token"] = await csrfToken(); }
+  const response = await fetch(`${API_BASE}${path}`, { method, credentials: "include", headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  if (response.status === 403 && body !== undefined) csrf = null;
+  const data = await response.json().catch(() => null);
+  return { response, data };
+}
+export default function ResumeBuilder() {
+  const [resume, setResume] = useState<Resume>(empty);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("Your CV is private to your account.");
+  useEffect(() => {
+    request("/resume/profile").then(({response,data}) => {
+      if (!response.ok) throw new Error(data?.error ?? "Could not load your resume.");
+      setResume({ ...empty, ...(data?.profile?.profile_data ?? {}) });
+    }).catch(error => setMessage(error instanceof Error ? error.message : "Could not load resume."));
+  }, []);
+  function update<K extends keyof Resume>(key: K, value: Resume[K]) { setResume(current => ({ ...current, [key]: value })); }
+  async function save() {
+    setBusy(true); setMessage("");
+    try {
+      const {response,data} = await request("/resume/profile", "PUT", { profileName: "My Resume", profileData: resume });
+      if (!response.ok) throw new Error(data?.error ?? "Resume could not be saved.");
+      setMessage(`Resume saved · version ${data.profile.version}`);
+    } catch(error) { setMessage(error instanceof Error ? error.message : "Resume could not be saved."); }
+    finally { setBusy(false); }
+  }
+  function addExperience() { update("experience", [...resume.experience, {role:"",employer:"",location:"",startDate:"",endDate:"",details:""}]); }
+  function addEducation() { update("education", [...resume.education, {qualification:"",institution:"",year:"",details:""}]); }
+  function addCertification() { update("certifications", [...resume.certifications, {name:"",issuer:"",year:""}]); }
+  const field = (label: string, key: keyof Resume, placeholder = "", multiline = false) => <label className="resume-field">{label}{multiline ? <textarea rows={4} value={String(resume[key])} placeholder={placeholder} onChange={e => update(key, e.target.value as never)} /> : <input value={String(resume[key])} placeholder={placeholder} onChange={e => update(key, e.target.value as never)} />}</label>;
+  return <section className="security-tools resume-builder">
+    <h2>CV &amp; Resume Builder</h2>
+    <p className="session-note">Create and save your structured career profile. Your information stays private to your account.</p>
+    <div className="resume-grid">
+      {field("Full name *","fullName","Your full name")}
+      {field("Professional headline","headline","e.g. Customer Service Assistant")}
+      {field("Email","email","you@example.com")}
+      {field("Phone","phone","+91…")}
+      {field("Location","location","City, State, Country")}
+    </div>
+    {field("Professional summary","summary","Write a short, truthful summary of your experience and strengths.",true)}
+    <label className="resume-field">Skills (comma separated)<input value={resume.skills.join(", ")} placeholder="MS Excel, Customer Service, Communication" onChange={e => update("skills", e.target.value.split(",").map(x => x.trim()).filter(Boolean))} /></label>
+    <h3>Work experience</h3>
+    {resume.experience.map((item,index) => <article className="session-item" key={index}>
+      {(["role","employer","location","startDate","endDate","details"] as const).map(key => <label className="resume-field" key={key}>{({role:"Job title",employer:"Employer",location:"Location",startDate:"Start date",endDate:"End date",details:"Responsibilities and achievements"} as Record<string,string>)[key]}{key === "details" ? <textarea rows={3} value={item[key]} onChange={e => update("experience",resume.experience.map((v,i)=>i===index?{...v,[key]:e.target.value}:v))}/> : <input value={item[key]} onChange={e => update("experience",resume.experience.map((v,i)=>i===index?{...v,[key]:e.target.value}:v))}/>}</label>)}
+      <button type="button" className="secondary" onClick={()=>update("experience",resume.experience.filter((_,i)=>i!==index))}>Remove experience</button>
+    </article>)}
+    <button type="button" className="secondary" onClick={addExperience}>+ Add experience</button>
+    <h3>Education</h3>
+    {resume.education.map((item,index)=><article className="session-item" key={index}>
+      {(["qualification","institution","year","details"] as const).map(key=><label className="resume-field" key={key}>{({qualification:"Qualification",institution:"Institution",year:"Year",details:"Details"} as Record<string,string>)[key]}{key==="details"?<textarea rows={2} value={item[key]} onChange={e=>update("education",resume.education.map((v,i)=>i===index?{...v,[key]:e.target.value}:v))}/>:<input value={item[key]} onChange={e=>update("education",resume.education.map((v,i)=>i===index?{...v,[key]:e.target.value}:v))}/>}</label>)}
+      <button type="button" className="secondary" onClick={()=>update("education",resume.education.filter((_,i)=>i!==index))}>Remove education</button>
+    </article>)}
+    <button type="button" className="secondary" onClick={addEducation}>+ Add education</button>
+    <h3>Certifications</h3>
+    {resume.certifications.map((item,index)=><article className="session-item" key={index}>
+      {(["name","issuer","year"] as const).map(key=><label className="resume-field" key={key}>{({name:"Certificate",issuer:"Issuing organization",year:"Year"} as Record<string,string>)[key]}<input value={item[key]} onChange={e=>update("certifications",resume.certifications.map((v,i)=>i===index?{...v,[key]:e.target.value}:v))}/></label>)}
+      <button type="button" className="secondary" onClick={()=>update("certifications",resume.certifications.filter((_,i)=>i!==index))}>Remove certification</button>
+    </article>)}
+    <button type="button" className="secondary" onClick={addCertification}>+ Add certification</button>
+    <div className="resume-actions"><button type="button" onClick={save} disabled={busy || !resume.fullName.trim()}>{busy ? "Saving…" : "Save CV / Resume"}</button><button type="button" className="secondary" onClick={()=>window.print()}>Print / Save as PDF</button></div>
+    <p className="status-note" role="status">{message}</p>
+  </section>;
+}
