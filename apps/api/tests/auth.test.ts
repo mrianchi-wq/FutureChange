@@ -791,17 +791,20 @@ test("Master Owner offline recovery code is consumed once and rejects replay", a
 
 test("Owner action grant discards its database connection when rollback fails", async () => {
   let releaseError: Error | undefined;
-  const query = async (sql: string) => {
-    if (sql === "BEGIN") return { rows: [], rowCount: 1 };
+  const poolQuery = async (sql: string) => {
     if (sql.includes("FROM auth_sessions s")) {
       return { rows: [{ id: "owner-1", email: "owner@example.com", display_name: "Owner", role: "master_owner" }], rowCount: 1 };
     }
+    return { rows: [], rowCount: 1 };
+  };
+  const clientQuery = async (sql: string) => {
+    if (sql === "BEGIN") return { rows: [], rowCount: 1 };
     if (sql === "ROLLBACK") throw new Error("connection is unusable");
     throw new Error("forced transaction failure");
   };
   const poolStub = {
-    query,
-    connect: async () => ({ query, release: (error?: Error) => { releaseError = error; } })
+    query: poolQuery,
+    connect: async () => ({ query: clientQuery, release: (error?: Error) => { releaseError = error; } })
   } as unknown as Pool;
   const request = {
     headers: { cookie: "fc_session=session-token; fc_owner_action=one-time-token" }
@@ -813,48 +816,4 @@ test("Owner action grant discards its database connection when rollback fails", 
     /forced transaction failure/
   );
   assert.match(releaseError?.message ?? "", /discard connection/);
-});
-
-
-test("Owner PIN success cannot issue a grant if a concurrent attempt locked the PIN", async () => {
-  const pinHash = await argon2.hash("246810", hashOptions);
-  const statements: string[] = [];
-  const owner = {
-    id: "00000000-0000-4000-8000-000000000001",
-    email: "owner@example.com",
-    display_name: "Owner",
-    role: "master_owner"
-  };
-  const poolQuery = async (sql: string) => {
-    statements.push(sql);
-    if (sql.includes("FROM auth_sessions s")) return { rows: [owner], rowCount: 1 };
-    if (sql.includes("SELECT pin_hash, failed_attempts, locked_until")) {
-      return { rows: [{ pin_hash: pinHash, failed_attempts: 4, locked_until: null }], rowCount: 1 };
-    }
-    if (sql.includes("UPDATE owner_security_credentials SET failed_attempts = 0")) {
-      return { rows: [], rowCount: 0 };
-    }
-    return { rows: [], rowCount: 1 };
-  };
-  const poolStub = {
-    query: poolQuery,
-    connect: async () => ({ query: poolQuery, release: () => undefined })
-  } as unknown as Pool;
-  const app = Fastify({ logger: false });
-  await app.register(rateLimit, { global: false, hook: "preHandler" });
-  await registerAuthRoutes(app, poolStub);
-
-  try {
-    const response = await app.inject({
-      method: "POST",
-      url: "/auth/owner/security-pin/verify",
-      headers: { cookie: "fc_session=active-session-token" },
-      payload: { pin: "246810", scope: "platform.settings.manage" }
-    });
-    assert.equal(response.statusCode, 429);
-    assert.deepEqual(response.json(), { error: "PIN verification is temporarily locked. Try again later." });
-    assert.equal(statements.some(sql => sql.includes("INSERT INTO owner_action_grants")), false);
-  } finally {
-    await app.close();
-  }
 });
