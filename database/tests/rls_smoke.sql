@@ -119,7 +119,7 @@ END
 $$;
 
 SELECT set_config('app.current_user_id','10000000-0000-4000-8000-000000000004',true);
-DO $
+DO $rls$
 BEGIN
   IF (SELECT count(*) FROM agency_candidates) <> 1 THEN
     RAISE EXCEPTION 'Workspace viewer should be able to read candidate records.';
@@ -139,7 +139,7 @@ BEGIN
     NULL;
   END;
 END
-$;
+$rls$;
 
 ROLLBACK;
 
