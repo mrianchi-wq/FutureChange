@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 
 const COOKIE = "fc_csrf";
 const TOKEN_TTL_SECONDS = 60 * 60 * 2;
+const cookieSameSite = () => process.env.NODE_ENV === "production" ? "None" : "Strict";
 
 function readCookie(request: FastifyRequest): string | null {
   const header = request.headers.cookie;
@@ -30,10 +31,23 @@ function allowedOrigins(): Set<string> {
 }
 
 export async function registerCsrfProtection(app: FastifyInstance): Promise<void> {
+  app.addHook("onRequest", async (request, reply) => {
+    const origin = request.headers.origin;
+    if (!origin) return;
+    if (!allowedOrigins().has(origin)) return reply.code(403).send({ error: "Request origin is not allowed." });
+    reply.header("Access-Control-Allow-Origin", origin);
+    reply.header("Access-Control-Allow-Credentials", "true");
+    reply.header("Access-Control-Allow-Headers", "Content-Type, x-csrf-token");
+    reply.header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+    reply.header("Access-Control-Max-Age", "600");
+    reply.header("Vary", "Origin");
+  });
+  app.options("/*", async (_request, reply) => reply.code(204).send());
+
   app.get("/auth/csrf", async (_request, reply) => {
     const token = randomBytes(32).toString("base64url");
     const secure = process.env.NODE_ENV === "production" ? " Secure;" : "";
-    reply.header("Set-Cookie", `${COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict;${secure} Max-Age=${TOKEN_TTL_SECONDS}`);
+    reply.header("Set-Cookie", `${COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=${cookieSameSite()};${secure} Max-Age=${TOKEN_TTL_SECONDS}`);
     return reply.send({ token, expiresInSeconds: TOKEN_TTL_SECONDS });
   });
 
