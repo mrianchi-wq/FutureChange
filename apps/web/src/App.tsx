@@ -3,6 +3,7 @@ import ApplicantAutomation from "./ApplicantAutomation";
 import ResumeBuilder from "./ResumeBuilder";
 import PortfolioBuilder, { PublicPortfolioPage } from "./Portfolio";
 import JobSourceAdmin from "./JobSourceAdmin";
+import NotificationInbox from "./NotificationInbox";
 import ThemeSettings from "./ThemeSettings";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
@@ -669,6 +670,7 @@ export default function App() {
             <PortfolioBuilder />
             <JobSourceAdmin />
             <ApplicantAutomation />
+            <NotificationInbox />
             <button type="button" className="secondary" onClick={signOut} disabled={busy}>Sign out</button>
           </div> : <div className="applicant-session">
             <p className="session-note">Signed in as {owner.email}</p>
