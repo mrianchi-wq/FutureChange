@@ -23,6 +23,7 @@ services:
     env_file:
       - .env
     environment:
+      APP_DATABASE_ROLE: futurechange_runtime
       DATABASE_URL: postgresql://futurechange:${POSTGRES_PASSWORD:-local_only_change_me}@db:5432/futurechange
     depends_on:
       db:
