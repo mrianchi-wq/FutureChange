@@ -5,7 +5,7 @@ import { loadSession } from "./auth.js";
 import { withUserTransaction } from "./tenant-context.js";
 import { createApplicantNotification } from "./notification-service.js";
 
-const REWARD_PAISE:Record<string,number>={1_month:10000,3_months:20000,6_months:30000,12_months:50000};
+const REWARD_PAISE:Record<string,number>={"1_month":10000,"3_months":20000,"6_months":30000,"12_months":50000};
 
 export type VerifiedPurchaseEvent={
   provider:string;providerEventId:string;applicantUserId:string;providerSubscriptionId:string;
@@ -70,7 +70,7 @@ export async function registerReferralRoutes(app:FastifyInstance,pool:Pool):Prom
         const rewards=await client.query("SELECT id,plan_code,reward_amount_paise,status,created_at,paid_at FROM referral_reward_ledger WHERE referrer_user_id=$1 ORDER BY created_at DESC LIMIT 100",[user.id]);
         return {referrals:referrals.rows,rewards:rewards.rows,activeSubscriber:active};
       });
-      return reply.send({referralCode,...data,rewardTiers:{1_month:10000,3_months:20000,6_months:30000,12_months:50000},currency:"INR",rule:"Only active paying subscribers can refer. Rewards are direct-only and created after a verified purchase if the referrer is still active at purchase time."});
+      return reply.send({referralCode,...data,rewardTiers:{"1_month":10000,"3_months":20000,"6_months":30000,"12_months":50000},currency:"INR",rule:"Only active paying subscribers can refer. Rewards are direct-only and created after a verified purchase if the referrer is still active at purchase time."});
     }catch(error){return reply.code(500).send({error:error instanceof Error?error.message:"Referral details unavailable."});}
   });
 
