@@ -21,6 +21,11 @@ async function apiRequest(path: string, body?: Record<string, string>) {
 export default function App() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showOwnerSetup, setShowOwnerSetup] = useState(false);
+  const [ownerDisplayName, setOwnerDisplayName] = useState("");
+  const [ownerSetupToken, setOwnerSetupToken] = useState("");
+  const [ownerSetupPassword, setOwnerSetupPassword] = useState("");
+  const [ownerSetupConfirm, setOwnerSetupConfirm] = useState("");
   const [owner, setOwner] = useState<OwnerUser | null>(null);
   const [pin, setPin] = useState("");
   const [confirmPin, setConfirmPin] = useState("");
@@ -63,6 +68,39 @@ export default function App() {
     }).catch(() => undefined);
     return () => { active = false; };
   }, []);
+
+  async function setupMasterOwner(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (ownerSetupPassword.length < 12 || ownerSetupPassword.length > 128 || ownerSetupPassword !== ownerSetupConfirm) {
+      setMessage("Choose a 12–128 character password and confirm it exactly. You alone must create and control this password.");
+      return;
+    }
+    if (ownerSetupToken.length < 32) {
+      setMessage("Enter the private setup authorization configured by the server administrator.");
+      return;
+    }
+    setBusy(true);
+    setMessage("");
+    try {
+      const { response, data } = await apiRequest("/auth/owner/setup", {
+        email, password: ownerSetupPassword, displayName: ownerDisplayName, setupToken: ownerSetupToken
+      });
+      setOwnerSetupPassword("");
+      setOwnerSetupConfirm("");
+      setOwnerSetupToken("");
+      if (!response.ok) throw new Error(data?.error ?? "Master Owner setup could not be completed.");
+      const session = await apiRequest("/auth/me");
+      if (!session.response.ok || !session.data?.user) throw new Error("Owner setup completed, but the new session could not be verified. Please sign in.");
+      setOwner(session.data.user as OwnerUser);
+      setPinCreated(false);
+      setShowOwnerSetup(false);
+      setMessage("Master Owner account created. Now create your separate Security PIN.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Master Owner setup failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -295,6 +333,9 @@ export default function App() {
       setConfirmPin("");
       setSetupPassword("");
       setPassword("");
+      setOwnerSetupPassword("");
+      setOwnerSetupConfirm("");
+      setOwnerSetupToken("");
       setVerifyPin("");
       setSecurityActionPin("");
       setChangePin("");
@@ -333,6 +374,27 @@ export default function App() {
         </p>
         {!owner ? (
           <>
+          {showOwnerSetup ? (
+            <section className="security-tools">
+              <h2>First-time Master Owner setup</h2>
+              <p className="session-note">Create your own Master Owner credentials. Your password is hashed by the API and is never generated or stored by FutureChange's source code. The private setup authorization must already be configured on the server.</p>
+              <form className="security-form" onSubmit={setupMasterOwner}>
+                <label htmlFor="owner-setup-name">Your display name</label>
+                <input id="owner-setup-name" required maxLength={100} value={ownerDisplayName} onChange={e => setOwnerDisplayName(e.target.value)} />
+                <label htmlFor="owner-setup-email">Master Owner email</label>
+                <input id="owner-setup-email" type="email" required value={email} onChange={e => setEmail(e.target.value)} />
+                <label htmlFor="owner-setup-token">Private server setup authorization</label>
+                <input id="owner-setup-token" type="password" autoComplete="off" minLength={32} required value={ownerSetupToken} onChange={e => setOwnerSetupToken(e.target.value)} />
+                <label htmlFor="owner-setup-new-password">Create your Master Owner password (12–128 characters)</label>
+                <input id="owner-setup-new-password" type="password" autoComplete="new-password" minLength={12} maxLength={128} required value={ownerSetupPassword} onChange={e => setOwnerSetupPassword(e.target.value)} />
+                <label htmlFor="owner-setup-confirm-password">Confirm your password</label>
+                <input id="owner-setup-confirm-password" type="password" autoComplete="new-password" minLength={12} maxLength={128} required value={ownerSetupConfirm} onChange={e => setOwnerSetupConfirm(e.target.value)} />
+                <button type="submit" disabled={busy}>{busy ? "Creating secure account…" : "Create Master Owner account"}</button>
+                <button type="button" className="secondary" onClick={() => setShowOwnerSetup(false)} disabled={busy}>Return to sign in</button>
+              </form>
+            </section>
+          ) : (
+            <>
           <form className="security-form" onSubmit={signIn}>
             <label htmlFor="owner-email">Email address</label>
             <input id="owner-email" type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} />
@@ -355,6 +417,9 @@ export default function App() {
               <button type="submit" disabled={busy}>Recover Master Owner Password</button>
             </form>
           </section>
+          <button type="button" className="secondary" onClick={() => setShowOwnerSetup(true)} disabled={busy}>First-time Master Owner setup</button>
+            </>
+          )}
           </>
         ) : (
           owner.role === "master_owner" ? <div className="owner-session">
