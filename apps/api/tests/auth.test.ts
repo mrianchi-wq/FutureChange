@@ -857,3 +857,63 @@ test("mobile bearer authentication rejects an unknown access token", async () =>
   } as unknown as import("fastify").FastifyRequest;
   assert.equal(await loadSession(poolStub, request), null);
 });
+
+
+test("mobile login creates an opaque access token and stores only token digests", async () => {
+  const password = "correct-mobile-password";
+  const passwordHash = await argon2.hash(password, hashOptions);
+  const statements: Array<{ sql: string; params?: unknown[] }> = [];
+  const account = {
+    id: "00000000-0000-4000-8000-000000000010",
+    email: "mobile-login@example.com",
+    display_name: "Mobile Login",
+    password_hash: passwordHash,
+    failed_login_count: 0,
+    locked_until: null,
+    role: null
+  };
+  const poolQuery = async (sql: string, params?: unknown[]) => {
+    statements.push({ sql, params });
+    if (sql.includes("FROM app_users u JOIN user_credentials")) return { rows: [account], rowCount: 1 };
+    if (sql.includes("UPDATE user_credentials")) return { rows: [{ user_id: account.id }], rowCount: 1 };
+    return { rows: [], rowCount: 1 };
+  };
+  const clientQuery = async (sql: string, params?: unknown[]) => {
+    statements.push({ sql, params });
+    if (sql.includes("INSERT INTO auth_sessions")) return { rows: [{ id: "00000000-0000-4000-8000-000000000099" }], rowCount: 1 };
+    return { rows: [], rowCount: 1 };
+  };
+  const poolStub = {
+    query: poolQuery,
+    connect: async () => ({ query: clientQuery, release: () => undefined })
+  } as unknown as Pool;
+  const app = Fastify({ logger: false });
+  await app.register(rateLimit, { global: false, hook: "preHandler" });
+  await registerAuthRoutes(app, poolStub);
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/auth/mobile/login",
+      headers: { "user-agent": "FutureChange Android test" },
+      payload: { email: account.email, password }
+    });
+    assert.equal(response.statusCode, 200);
+    const body = response.json();
+    assert.equal(body.tokenType, "Bearer");
+    assert.equal(body.expiresInSeconds, 900);
+    assert.equal(body.refreshExpiresInSeconds, 2592000);
+    assert.ok(body.accessToken.length >= 40);
+    assert.ok(body.refreshToken.length >= 60);
+    const accessInsert = statements.find(({ sql }) => sql.includes("INSERT INTO mobile_access_tokens"));
+    const refreshInsert = statements.find(({ sql }) => sql.includes("INSERT INTO mobile_refresh_tokens"));
+    assert.ok(accessInsert);
+    assert.ok(refreshInsert);
+    assert.equal(accessInsert?.params?.[0], "00000000-0000-4000-8000-000000000099");
+    assert.equal(accessInsert?.params?.[1], createHash("sha256").update(body.accessToken).digest("hex"));
+    assert.equal(refreshInsert?.params?.[1], createHash("sha256").update(body.refreshToken).digest("hex"));
+    assert.notEqual(accessInsert?.params?.[1], body.accessToken);
+    assert.notEqual(refreshInsert?.params?.[1], body.refreshToken);
+  } finally {
+    await app.close();
+  }
+});
