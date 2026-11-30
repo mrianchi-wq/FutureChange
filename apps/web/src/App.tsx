@@ -451,6 +451,14 @@ export default function App() {
       setIdentityRecoveryCodes([]);
       setIdentityCurrentPassword("");
       setIdentityRecoveryPassword("");
+      setNewOwnerEmail("");
+      setNewOwnerPhone("");
+      setLostIdentityEmail("");
+      setLostIdentityPassword("");
+      setLostIdentityCode("");
+      setLostIdentityNewValue("");
+      setLostIdentityOtp("");
+      setLostIdentityPending(false);
       setSessions([]);
       setSecurityEvents([]);
       setGrantIssued(false);
