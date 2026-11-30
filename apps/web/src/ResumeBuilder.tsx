@@ -30,6 +30,7 @@ export default function ResumeBuilder() {
   const [jobDescription, setJobDescription] = useState("");
   const [analysis, setAnalysis] = useState<{readinessScore:number;matchScore:number;matchedKeywords:string[];missingKeywords:string[];suggestions:string[];disclaimer:string} | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
+  const [template, setTemplate] = useState<"modern"|"classic">("modern");
   useEffect(() => {
     request("/resume/profile").then(({response,data}) => {
       if (!response.ok) throw new Error(data?.error ?? "Could not load your resume.");
@@ -104,7 +105,16 @@ export default function ResumeBuilder() {
       <button type="button" className="secondary" onClick={()=>update("certifications",resume.certifications.filter((_,i)=>i!==index))}>Remove certification</button>
     </article>)}
     <button type="button" className="secondary" onClick={addCertification}>+ Add certification</button>
-    <div className="resume-actions"><button type="button" onClick={save} disabled={busy || !resume.fullName.trim()}>{busy ? "Saving…" : "Save CV / Resume"}</button><button type="button" className="secondary" onClick={()=>window.print()}>Print / Save as PDF</button></div>
+    <div className="resume-actions"><label className="resume-field">CV layout<select value={template} onChange={e=>setTemplate(e.target.value as "modern"|"classic")}><option value="modern">Modern professional</option><option value="classic">Classic formal</option></select></label><button type="button" onClick={save} disabled={busy || !resume.fullName.trim()}>{busy ? "Saving…" : "Save CV / Resume"}</button><button type="button" className="secondary" onClick={()=>window.print()}>Print / Save as PDF</button></div>
+    <article className={`resume-print resume-print-${template}`}>
+      <header><h1>{resume.fullName || "Your Name"}</h1>{resume.headline && <h2>{resume.headline}</h2>}<p>{[resume.email,resume.phone,resume.location].filter(Boolean).join("  ·  ")}</p></header>
+      {resume.summary && <section><h3>Professional Summary</h3><p>{resume.summary}</p></section>}
+      {resume.skills.length>0 && <section><h3>Core Skills</h3><p>{resume.skills.join("  ·  ")}</p></section>}
+      {resume.experience.length>0 && <section><h3>Work Experience</h3>{resume.experience.map((item,index)=><div className="resume-print-entry" key={index}><h4>{item.role}</h4><p><strong>{item.employer}</strong>{item.location? ` · ${item.location}`:""}{item.startDate||item.endDate? ` · ${item.startDate} – ${item.endDate}`:""}</p><p>{item.details}</p></div>)}</section>}
+      {resume.education.length>0 && <section><h3>Education</h3>{resume.education.map((item,index)=><div className="resume-print-entry" key={index}><h4>{item.qualification}</h4><p><strong>{item.institution}</strong>{item.year? ` · ${item.year}`:""}</p>{item.details&&<p>{item.details}</p>}</div>)}</section>}
+      {resume.certifications.length>0 && <section><h3>Certifications</h3>{resume.certifications.map((item,index)=><p key={index}><strong>{item.name}</strong>{item.issuer? ` · ${item.issuer}`:""}{item.year? ` · ${item.year}`:""}</p>)}</section>}
+      <footer>Prepared with FutureChange · Please verify all details before sharing</footer>
+    </article>
     {versions.length > 0 && <section><h3>Saved versions</h3><ul>{versions.map(item => <li key={item.id}>Version {item.version} · {new Date(item.created_at).toLocaleString()} <button type="button" className="secondary" disabled={busy} onClick={()=>restoreVersion(item.version)}>Restore</button></li>)}</ul></section>}
     <section className="resume-analysis">
       <h3>CV Readiness &amp; Job Match Check</h3>
