@@ -89,7 +89,7 @@ const tools = [
   }
 ];
 
-function explicitlyRequestedWriteTool(name:string,message:string):boolean {
+export function explicitlyRequestedWriteTool(name:string,message:string):boolean {
   const text=message.toLocaleLowerCase();
   if(name==="save_resume_draft") return /\b(save|create|draft|rewrite|edit|update|improve)\b/.test(text) && /\b(cv|resume)\b/.test(text);
   if(name==="add_portfolio_entry") return /\b(add|create|save|include)\b/.test(text) && /\bportfolio\b/.test(text);
