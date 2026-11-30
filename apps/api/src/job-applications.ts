@@ -3,6 +3,7 @@ import type { Pool } from "pg";
 import { loadSession } from "./auth.js";
 import { withUserTransaction } from "./tenant-context.js";
 import { rankVacancies, type JobMatchScope, type VacancyCandidate } from "./job-matching.js";
+import { createApplicantNotification } from "./notification-service.js";
 
 export const JOB_AGENT_CONSENT_VERSION = "advance-application-v1";
 
@@ -323,6 +324,7 @@ export async function registerJobApplicationRoutes(app: FastifyInstance, pool: P
            VALUES ($1, 'job_agent.permission.paused', 'automation_permission', $2, 'success')`,
           [user.id, row.id]
         );
+        if (row) await createApplicantNotification(client,user.id,"automation","Application automation paused","No further applications can be submitted under this permission until you resume or grant a new permission.",{permissionId:row.id});
         return row;
       });
       if (!permission) return reply.code(404).send({ error: "Active permission not found for this account." });
@@ -353,6 +355,7 @@ export async function registerJobApplicationRoutes(app: FastifyInstance, pool: P
            VALUES ($1, 'job_agent.permission.revoked', 'automation_permission', $2, 'success')`,
           [user.id, row.id]
         );
+        if (row) await createApplicantNotification(client,user.id,"automation","Application automation permission revoked","Your advance-application permission has been revoked. Future automated submissions are not authorized.",{permissionId:row.id});
         return row;
       });
       if (!permission) return reply.code(404).send({ error: "Permission not found or already inactive." });
