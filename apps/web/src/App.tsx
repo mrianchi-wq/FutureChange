@@ -2,13 +2,12 @@ import { FormEvent, useEffect, useState } from "react";
 import ApplicantAutomation from "./ApplicantAutomation";
 import CareerProfile from "./CareerProfile";
 import ThemeSettings from "./ThemeSettings";
-
-const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
+import { apiFetch } from "./api-client";
 
 type OwnerUser = { id: string; email: string; displayName: string; role: string };
 
 async function apiRequest(path: string, body?: Record<string, string>) {
-  const response = await fetch(`${API_BASE}${path}`, {
+  const response = await apiFetch(path, {
     method: body !== undefined ? "POST" : "GET",
     credentials: "include",
     headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
