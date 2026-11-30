@@ -321,7 +321,7 @@ export default function App() {
     setBusy(true);
     try {
       await authorizeOwnerSecurityAction();
-      const body = purpose === "email_change"
+      const body: Record<string, string> = purpose === "email_change"
         ? { currentPassword: identityCurrentPassword, newEmail: newOwnerEmail }
         : { currentPassword: identityCurrentPassword, newPhone: newOwnerPhone };
       const { response, data } = await apiRequest(purpose === "email_change" ? "/auth/owner/identity/email/request" : "/auth/owner/identity/phone/request", body);
