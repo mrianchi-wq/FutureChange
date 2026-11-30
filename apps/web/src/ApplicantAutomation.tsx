@@ -106,13 +106,15 @@ export default function ApplicantAutomation() {
   const [manualLocation,setManualLocation]=useState("");
   const [manualUrl,setManualUrl]=useState("");
   const [manualStatuses,setManualStatuses]=useState<Record<string,string>>({});
+  const [preferencesSaved,setPreferencesSaved]=useState(false);
   const [eventsByApplication,setEventsByApplication]=useState<Record<string,Array<{id:string;event_type:string;from_status:string|null;to_status:string|null;details:Record<string,unknown>;occurred_at:string}>>>({});
 
   const refresh = useCallback(async () => {
-    const [permissionResult, applicationResult, sourcesResult] = await Promise.all([
+    const [permissionResult, applicationResult, sourcesResult, preferenceResult] = await Promise.all([
       request("/job-applications/automation-permissions"),
       request("/job-applications"),
-      request("/job-applications/sources")
+      request("/job-applications/sources"),
+      request("/job-preferences")
     ]);
     if (!permissionResult.response.ok) throw new Error(permissionResult.data?.error ?? "Could not load automation permissions.");
     if (!applicationResult.response.ok) throw new Error(applicationResult.data?.error ?? "Could not load application history.");
@@ -121,7 +123,19 @@ export default function ApplicantAutomation() {
     const nextSources = (sourcesResult.data?.sources ?? []) as JobSource[];
     setAvailableSources(nextSources);
     setApplications((applicationResult.data?.applications ?? []) as Application[]);
-    if (nextPermissions.some(permission => permission.status === "active")) {
+    const savedScope = preferenceResult.data?.preferences?.scope as Permission["scope"] | undefined;
+    setPreferencesSaved(Boolean(savedScope));
+    if (savedScope) {
+      setJobTitles(savedScope.jobTitles?.join(", ") ?? "");
+      setKeywords(savedScope.keywords?.join(", ") ?? "");
+      setLocations(savedScope.locations?.join(", ") ?? "");
+      setSources(savedScope.approvedSources?.join(", ") ?? "");
+      setWorkModes(savedScope.workModes ?? ["remote","hybrid","on_site"]);
+      setEmploymentTypes(savedScope.employmentTypes?.join(", ") ?? "full-time");
+      setExcludedEmployers(savedScope.excludedEmployers?.join(", ") ?? "");
+      setProfileVersion(savedScope.approvedProfileVersion ?? "profile-v1");
+      setMinimumSalary(savedScope.minimumSalary?.toString() ?? "");
+      setSalaryCurrency(savedScope.salaryCurrency ?? "INR");
       const matchResult = await request("/job-applications/matches");
       if (matchResult.response.ok) setMatches((matchResult.data?.matches ?? []) as JobMatch[]);
       else setMatches([]);
@@ -162,6 +176,22 @@ export default function ApplicantAutomation() {
       await refresh();setMessage("Your reported application status was saved and an in-app notification was created.");
     } catch(error) {setMessage(error instanceof Error?error.message:"Could not update status.");}
     finally {setBusy(false);}
+  }
+
+  async function saveJobPreferences(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const titles=splitList(jobTitles), places=splitList(locations);
+    if(!titles.length||!places.length||!profileVersion.trim()){setMessage("Add at least one job title, preferred location and CV profile version.");return;}
+    if(!workModes.length){setMessage("Select at least one work mode.");return;}
+    setBusy(true);
+    try {
+      const scope:Permission["scope"]={jobTitles:titles,keywords:splitList(keywords),locations:places,workModes,employmentTypes:splitList(employmentTypes),excludedEmployers:splitList(excludedEmployers),approvedSources:splitList(sources),approvedProfileVersion:profileVersion.trim()};
+      if(minimumSalary.trim()){const salary=Number(minimumSalary);if(!Number.isFinite(salary)||salary<0)throw new Error("Enter a valid minimum salary.");scope.minimumSalary=salary;scope.salaryCurrency=salaryCurrency;}
+      const {response,data}=await request("/job-preferences","PUT",{scope});
+      if(!response.ok)throw new Error(data?.error??"Could not save job preferences.");
+      await refresh();setMessage("Job search preferences saved. Matching is available; no applications have been submitted.");
+    }catch(error){setMessage(error instanceof Error?error.message:"Could not save job preferences.");}
+    finally{setBusy(false);}
   }
 
   async function grantPermission(event: FormEvent<HTMLFormElement>) {
@@ -247,12 +277,12 @@ export default function ApplicantAutomation() {
     <section className="automation-panel">
       <div className="automation-heading">
         <p className="eyebrow">AI CAREER ASSISTANT</p>
-        <h2>Automatic Job Applications</h2>
-        <p className="intro">Give FutureChange AI advance permission to apply to matching jobs within the limits you choose. You can pause or revoke permission at any time.</p>
+        <h2>Job Search &amp; Application Tracker</h2>
+        <p className="intro">Set your job preferences, discover relevant vacancies and keep your application history organized. Automatic employer submissions are not active yet.</p>
       </div>
 
       <div className="automation-notice">
-        <strong>Development preview:</strong> Matching works with vacancies imported from approved job sources. Automatic application submission and employer-response tracking are not active yet.
+        <strong>Current capability:</strong> Job matching, manual application tracking and in-app notifications are available. Saving job preferences does not authorize applications. Automatic employer submissions and employer-response ingestion are not active.
       </div>
 
       <div className="job-match-results">
@@ -325,43 +355,35 @@ export default function ApplicantAutomation() {
         ))}
       </div>
 
-      {!permissions.some(item => item.status === "active") && (
-        <form className="automation-form" onSubmit={grantPermission}>
-          <h3>Set your application rules</h3>
-          <label>Job titles (comma-separated)</label>
-          <input value={jobTitles} onChange={event => setJobTitles(event.target.value)} placeholder="HR Assistant, Recruitment Coordinator" required />
-          <label>Skills and keywords</label>
-          <input value={keywords} onChange={event => setKeywords(event.target.value)} placeholder="recruitment, customer service, administration" />
-          <label>Preferred locations (comma-separated)</label>
-          <input value={locations} onChange={event => setLocations(event.target.value)} placeholder="Remote, Guwahati, Shillong" required />
-          <label>Work mode</label>
-          <div className="choice-row">
-            {(["remote", "hybrid", "on_site"] as const).map(mode => (
-              <label className="check-choice" key={mode}><input type="checkbox" checked={workModes.includes(mode)} onChange={() => toggleMode(mode)} /> {mode.replace("_", " ")}</label>
-            ))}
-          </div>
-          <label>Employment types</label>
-          <input value={employmentTypes} onChange={event => setEmploymentTypes(event.target.value)} placeholder="full-time, contract" />
-          <label>Employers to exclude (comma-separated)</label>
-          <input value={excludedEmployers} onChange={event => setExcludedEmployers(event.target.value)} placeholder="Optional" />
-          <label>Approved job sources</label>
-          {availableSources.length ? <div className="choice-row">{availableSources.map(source => <label className="check-choice" key={source.source_key}><input type="checkbox" checked={splitList(sources).includes(source.source_key)} onChange={event => setSources(current => event.target.checked ? [...splitList(current), source.source_key].join(", ") : splitList(current).filter(key => key !== source.source_key).join(", "))} /> {source.display_name}</label>)}</div> : <p className="muted">No approved job sources are available yet. The Master Owner must add a supported source and review its terms first.</p>}
-          <label>CV / career profile version to use</label>
-          <input value={profileVersion} onChange={event => setProfileVersion(event.target.value)} placeholder="profile-v1" required />
-          <div className="form-grid">
-            <div><label>Minimum salary (optional)</label><input type="number" min="0" value={minimumSalary} onChange={event => setMinimumSalary(event.target.value)} placeholder="No minimum" /></div>
-            <div><label>Currency</label><select value={salaryCurrency} onChange={event => setSalaryCurrency(event.target.value)}><option value="INR">INR</option><option value="USD">USD</option><option value="GBP">GBP</option><option value="CAD">CAD</option><option value="AUD">AUD</option></select></div>
-          </div>
-          <div className="form-grid">
-            <div><label>Maximum applications per day</label><input type="number" min="1" max="100" value={dailyLimit} onChange={event => setDailyLimit(Number(event.target.value))} /></div>
-            <div><label>Maximum applications per week</label><input type="number" min="1" max="500" value={weeklyLimit} onChange={event => setWeeklyLimit(Number(event.target.value))} /></div>
-          </div>
-          <label>Permission expiry (optional)</label>
-          <input type="datetime-local" value={expiresAt} onChange={event => setExpiresAt(event.target.value)} />
-          <label className="consent-check"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} /> I authorize FutureChange AI to submit matching job applications automatically within the filters, approved sources, profile version and application limits shown above. I understand I can pause or revoke this permission, and that unknown answers must never be guessed.</label>
-          <button type="submit" disabled={busy || !consent}>{busy ? "Saving permission…" : "Grant advance permission"}</button>
-        </form>
-      )}
+      <form className="automation-form" onSubmit={saveJobPreferences}>
+        <h3>Save your job search preferences</h3>
+        <label>Job titles (comma-separated)</label>
+        <input value={jobTitles} onChange={event => setJobTitles(event.target.value)} placeholder="HR Assistant, Recruitment Coordinator" required />
+        <label>Skills and keywords</label>
+        <input value={keywords} onChange={event => setKeywords(event.target.value)} placeholder="recruitment, customer service, administration" />
+        <label>Preferred locations (comma-separated)</label>
+        <input value={locations} onChange={event => setLocations(event.target.value)} placeholder="Remote, Guwahati, Shillong" required />
+        <label>Work mode</label>
+        <div className="choice-row">
+          {(["remote", "hybrid", "on_site"] as const).map(mode => (
+            <label className="check-choice" key={mode}><input type="checkbox" checked={workModes.includes(mode)} onChange={() => toggleMode(mode)} /> {mode.replace("_", " ")}</label>
+          ))}
+        </div>
+        <label>Employment types</label>
+        <input value={employmentTypes} onChange={event => setEmploymentTypes(event.target.value)} placeholder="full-time, contract" />
+        <label>Employers to exclude (comma-separated)</label>
+        <input value={excludedEmployers} onChange={event => setExcludedEmployers(event.target.value)} placeholder="Optional" />
+        <label>Approved job sources (optional)</label>
+        {availableSources.length ? <div className="choice-row">{availableSources.map(source => <label className="check-choice" key={source.source_key}><input type="checkbox" checked={splitList(sources).includes(source.source_key)} onChange={event => setSources(current => event.target.checked ? [...splitList(current), source.source_key].join(", ") : splitList(current).filter(key => key !== source.source_key).join(", "))} /> {source.display_name}</label>)}</div> : <p className="muted">No approved sources are available yet. You can save your preferences now; matches will appear after a source is approved and jobs are imported.</p>}
+        <label>CV / career profile version</label>
+        <input value={profileVersion} onChange={event => setProfileVersion(event.target.value)} placeholder="profile-v1" required />
+        <div className="form-grid">
+          <div><label>Minimum salary (optional)</label><input type="number" min="0" value={minimumSalary} onChange={event => setMinimumSalary(event.target.value)} placeholder="No minimum" /></div>
+          <div><label>Currency</label><select value={salaryCurrency} onChange={event => setSalaryCurrency(event.target.value)}><option value="INR">INR</option><option value="USD">USD</option><option value="GBP">GBP</option><option value="CAD">CAD</option><option value="AUD">AUD</option></select></div>
+        </div>
+        <button type="submit" disabled={busy}>{busy ? "Saving preferences…" : preferencesSaved ? "Update job preferences" : "Save job preferences"}</button>
+      </form>
+      <p className="session-note">Advance-application permission will be offered when supported employer submission integrations and their safety controls are ready. Any future permission remains limited to your approved filters and revocable at any time.</p>
       <p className="status-note" role="status">{message}</p>
     </section>
   );
