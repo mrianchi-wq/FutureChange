@@ -13,6 +13,11 @@ const pool = new Pool({ connectionString, max: 1 });
 const client = await pool.connect();
 try {
   await client.query("CREATE TABLE IF NOT EXISTS schema_migrations (version text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())");
+  const appliedCount = await client.query("SELECT count(*)::int AS count FROM schema_migrations");
+  const existingSchema = await client.query("SELECT to_regclass('public.app_users') AS table_name");
+  if (Number(appliedCount.rows[0].count) === 0 && existingSchema.rows[0].table_name) {
+    throw new Error("This database already contains a FutureChange schema but has no migration history. Do not re-run the baseline migrations against it; restore its migration history or use a fresh development database.");
+  }
   const files = (await readdir(migrationDirectory)).filter(name => /^\d{3}_[a-z0-9_]+\.sql$/i.test(name)).sort();
   for (const file of files) {
     const exists = await client.query("SELECT 1 FROM schema_migrations WHERE version=$1", [file]);
