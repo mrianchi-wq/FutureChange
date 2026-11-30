@@ -4,6 +4,7 @@ import ResumeBuilder from "./ResumeBuilder";
 import PortfolioBuilder, { PublicPortfolioPage } from "./Portfolio";
 import JobSourceAdmin from "./JobSourceAdmin";
 import NotificationInbox from "./NotificationInbox";
+import SmartAssistant from "./SmartAssistant";
 import ThemeSettings from "./ThemeSettings";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
@@ -677,20 +678,15 @@ export default function App() {
             <ResumeBuilder />
             <PortfolioBuilder />
             <ApplicantAutomation />
+            <NotificationInbox />
             <button type="button" className="secondary" onClick={signOut} disabled={busy}>Sign out</button>
           </div>
         )}
         <p className="status-note" role="status">{message}</p>
         {owner?.role === "master_owner" && <p className="notice">Never share your password, PIN or recovery codes in chat, email, screenshots or source code. Current Owner credential and security-management actions require a fresh, single-use PIN grant. Future platform-administration mutations must receive the same backend enforcement before they are exposed.</p>}
       </section>
-      {owner && <aside className="assistant-dock" aria-label="FutureChange AI assistant">
-        <div className="assistant-dock-copy"><strong>FutureChange AI</strong><span>Application knowledge assistant · connection pending</span></div>
-        <div className="assistant-composer" aria-disabled="true">
-          <input type="text" disabled placeholder="Ask about your career workspace, applications or FutureChange…" aria-label="Ask FutureChange AI" />
-          <button type="button" disabled aria-label="Send message">↑</button>
-        </div>
-        <small>AI responses will be enabled when the authenticated assistant service is integrated. No messages are sent from this preview.</small>
-      </aside>}
+      {owner && <SmartAssistant />}
+
       <footer>FUTURECHANGE <span>·</span> SECURITY FOUNDATION <span>·</span> DEVELOPMENT PREVIEW</footer>
     </main>
   );
