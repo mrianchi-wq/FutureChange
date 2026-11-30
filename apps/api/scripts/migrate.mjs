@@ -45,25 +45,22 @@ try {
   const appLoginRole = (process.env.APP_DATABASE_LOGIN_ROLE ?? "").trim();
   if (appLoginRole) {
     if (!/^[a-z_][a-z0-9_]*$/i.test(appLoginRole)) throw new Error("APP_DATABASE_LOGIN_ROLE must be a valid PostgreSQL role name.");
+    const password = process.env.APP_DATABASE_LOGIN_PASSWORD;
+    if (!password || password.length < 20) throw new Error("APP_DATABASE_LOGIN_PASSWORD must contain at least 20 characters.");
     const existingRole = await client.query(
       "SELECT rolsuper, rolbypassrls, rolcreaterole, rolcreatedb, rolreplication FROM pg_roles WHERE rolname=$1",
       [appLoginRole]
     );
-    if (!existingRole.rowCount) {
-      const password = process.env.APP_DATABASE_LOGIN_PASSWORD;
-      if (!password || password.length < 20) throw new Error("APP_DATABASE_LOGIN_PASSWORD must contain at least 20 characters when creating the API login role.");
-      const createRole = await client.query(
-        "SELECT format('CREATE ROLE %I LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS', $1, $2) AS ddl",
-        [appLoginRole, password]
-      );
-      await client.query(createRole.rows[0].ddl);
-    } else {
+    const roleDdl = existingRole.rowCount
+      ? await client.query("SELECT format('ALTER ROLE %I LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS', $1, $2) AS ddl", [appLoginRole, password])
+      : await client.query("SELECT format('CREATE ROLE %I LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS', $1, $2) AS ddl", [appLoginRole, password]);
+    if (existingRole.rowCount) {
       const role = existingRole.rows[0];
       if (role.rolsuper || role.rolbypassrls || role.rolcreaterole || role.rolcreatedb || role.rolreplication) {
         throw new Error("APP_DATABASE_LOGIN_ROLE already exists with privileged attributes; use a dedicated non-privileged API login.");
       }
-      await client.query(`ALTER ROLE "${appLoginRole}" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS`);
     }
+    await client.query(roleDdl.rows[0].ddl);
     await client.query(`GRANT futurechange_runtime TO "${appLoginRole}"`);
   }
   console.log("Database migrations are up to date.");
