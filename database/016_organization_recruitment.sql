@@ -53,16 +53,18 @@ CREATE TABLE agency_candidate_applications (
   updated_at timestamptz NOT NULL DEFAULT now(),
   FOREIGN KEY (requisition_id,workspace_id) REFERENCES organization_job_requisitions(id,workspace_id) ON DELETE CASCADE,
   FOREIGN KEY (candidate_id,workspace_id) REFERENCES agency_candidates(id,workspace_id) ON DELETE CASCADE,
-  UNIQUE (requisition_id,candidate_id)
+  UNIQUE (requisition_id,candidate_id),
+  UNIQUE (id,workspace_id)
 );
 CREATE INDEX idx_agency_applications_workspace_status ON agency_candidate_applications(workspace_id,status,updated_at DESC);
 CREATE TABLE agency_application_notes (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-  application_id uuid NOT NULL REFERENCES agency_candidate_applications(id) ON DELETE CASCADE,
+  application_id uuid NOT NULL,
   author_user_id uuid NOT NULL REFERENCES app_users(id),
   note text NOT NULL CHECK (length(note) BETWEEN 1 AND 4000),
-  created_at timestamptz NOT NULL DEFAULT now()
+  created_at timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY (application_id,workspace_id) REFERENCES agency_candidate_applications(id,workspace_id) ON DELETE CASCADE
 );
 CREATE INDEX idx_agency_application_notes_time ON agency_application_notes(workspace_id,application_id,created_at DESC);
 COMMENT ON TABLE organization_job_requisitions IS 'Agency/business-owned job requisitions and vacancy details.';
