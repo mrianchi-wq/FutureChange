@@ -683,6 +683,7 @@ export default function App() {
             <PortfolioBuilder />
             <ApplicantAutomation />
             <NotificationInbox />
+            <ReferralPanel />
             <button type="button" className="secondary" onClick={signOut} disabled={busy}>Sign out</button>
           </div>
         )}
