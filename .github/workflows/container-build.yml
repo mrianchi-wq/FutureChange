@@ -58,8 +58,17 @@ jobs:
             sleep 2
           done
           curl -fsS http://localhost:4000/health
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://localhost:8080/health >/dev/null; then break; fi
+            sleep 2
+          done
           curl -fsS http://localhost:8080/health
           curl -fsS http://localhost:8080/ >/dev/null
+      - name: Dump container logs on failure
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --no-color
       - name: Stop local stack
         if: always()
         run: docker compose down -v
