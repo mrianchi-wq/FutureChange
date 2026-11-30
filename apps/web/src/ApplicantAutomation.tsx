@@ -69,7 +69,7 @@ async function request(path: string, method = "GET", body?: unknown) {
       csrfToken = tokenData.token;
     }
     headers["Content-Type"] = "application/json";
-    headers["x-csrf-token"] = csrfToken;
+    headers["x-csrf-token"] = csrfToken as string;
   }
   const response = await fetch(`${API_BASE}${path}`, { method, credentials: "include", headers: body === undefined ? undefined : headers, body: body === undefined ? undefined : JSON.stringify(body) });
   if (response.status === 403 && body !== undefined) csrfToken = null;
