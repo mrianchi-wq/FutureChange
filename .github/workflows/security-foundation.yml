@@ -12,6 +12,10 @@ on:
       - stage-2-security-foundation
       - feature/master-owner-identity-management
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
