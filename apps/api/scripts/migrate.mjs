@@ -14,6 +14,7 @@ const pool = new Pool({ connectionString, max: 1 });
 const client = await pool.connect();
 try {
   await client.query("CREATE TABLE IF NOT EXISTS schema_migrations (version text PRIMARY KEY, checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())");
+  await client.query("ALTER TABLE schema_migrations ADD COLUMN IF NOT EXISTS checksum text");
   const appliedCount = await client.query("SELECT count(*)::int AS count FROM schema_migrations");
   const existingSchema = await client.query("SELECT to_regclass('public.app_users') AS table_name");
   if (Number(appliedCount.rows[0].count) === 0 && existingSchema.rows[0].table_name) {
