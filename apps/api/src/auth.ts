@@ -813,6 +813,9 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
             OR action LIKE 'owner.action_grant.%'
             OR action LIKE 'owner.password.%'
             OR action LIKE 'owner.recovery_codes.%'
+            OR action LIKE 'owner.identity.%'
+            OR action LIKE 'owner.login.%'
+            OR action LIKE 'owner.bootstrap.%'
             OR action LIKE 'auth.%'
           )
         ORDER BY created_at DESC
