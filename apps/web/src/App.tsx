@@ -46,6 +46,15 @@ export default function App() {
   const [recoveryCode, setRecoveryCode] = useState("");
   const [recoveryNewPassword, setRecoveryNewPassword] = useState("");
   const [recoveryConfirmPassword, setRecoveryConfirmPassword] = useState("");
+  const [ownerIdentity, setOwnerIdentity] = useState<{ email: string; emailVerified: boolean; phoneNumber: string | null; phoneVerified: boolean } | null>(null);
+  const [newOwnerEmail, setNewOwnerEmail] = useState("");
+  const [newOwnerPhone, setNewOwnerPhone] = useState("");
+  const [identityCurrentPassword, setIdentityCurrentPassword] = useState("");
+  const [identityCode, setIdentityCode] = useState("");
+  const [identityPurpose, setIdentityPurpose] = useState<"email_change" | "phone_change" | null>(null);
+  const [identityRecoveryCodes, setIdentityRecoveryCodes] = useState<string[]>([]);
+  const [identityRecoveryPassword, setIdentityRecoveryPassword] = useState("");
+
 
   useEffect(() => {
     let active = true;
@@ -287,6 +296,69 @@ export default function App() {
     } finally { setBusy(false); }
   }
 
+  async function loadOwnerIdentity() {
+    setBusy(true);
+    try {
+      const { response, data } = await apiRequest("/auth/owner/account");
+      if (!response.ok) throw new Error(data?.error ?? "Could not load Owner identity.");
+      setOwnerIdentity(data);
+      setMessage("Owner identity details loaded.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not load Owner identity.");
+    } finally { setBusy(false); }
+  }
+
+  async function requestIdentityChange(event: FormEvent<HTMLFormElement>, purpose: "email_change" | "phone_change") {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      await authorizeOwnerSecurityAction();
+      const body = purpose === "email_change"
+        ? { currentPassword: identityCurrentPassword, newEmail: newOwnerEmail }
+        : { currentPassword: identityCurrentPassword, newPhone: newOwnerPhone };
+      const { response, data } = await apiRequest(purpose === "email_change" ? "/auth/owner/identity/email/request" : "/auth/owner/identity/phone/request", body);
+      if (!response.ok) throw new Error(data?.error ?? "Identity verification could not be started.");
+      setIdentityPurpose(purpose);
+      setIdentityCurrentPassword("");
+      setNewOwnerEmail("");
+      setNewOwnerPhone("");
+      setMessage("A one-time verification code was requested. Your existing contact remains active until verification succeeds.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Identity verification could not be started.");
+    } finally { setBusy(false); }
+  }
+
+  async function confirmIdentityChange(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!identityPurpose) return;
+    setBusy(true);
+    try {
+      const { response, data } = await apiRequest("/auth/owner/identity/confirm", { code: identityCode, purpose: identityPurpose });
+      if (!response.ok) throw new Error(data?.error ?? "Contact verification failed.");
+      setIdentityCode("");
+      setIdentityPurpose(null);
+      await loadOwnerIdentity();
+      setMessage("Verified contact information updated. Other active sessions were revoked.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Contact verification failed.");
+    } finally { setBusy(false); }
+  }
+
+  async function generateIdentityRecoveryCodes(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      await authorizeOwnerSecurityAction();
+      const { response, data } = await apiRequest("/auth/owner/identity/recovery-codes", { currentPassword: identityRecoveryPassword });
+      setIdentityRecoveryPassword("");
+      if (!response.ok) throw new Error(data?.error ?? "Could not generate identity recovery codes.");
+      setIdentityRecoveryCodes(data.recoveryCodes ?? []);
+      setMessage("Identity recovery codes generated. Save them offline; they are displayed once.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not generate identity recovery codes.");
+    } finally { setBusy(false); }
+  }
+
   async function signOut() {
     setBusy(true);
     try { await apiRequest("/auth/logout", {}); } finally {
@@ -309,6 +381,12 @@ export default function App() {
       setRecoveryCode("");
       setRecoveryNewPassword("");
       setRecoveryConfirmPassword("");
+      setOwnerIdentity(null);
+      setIdentityCode("");
+      setIdentityPurpose(null);
+      setIdentityRecoveryCodes([]);
+      setIdentityCurrentPassword("");
+      setIdentityRecoveryPassword("");
       setSessions([]);
       setSecurityEvents([]);
       setGrantIssued(false);
@@ -360,6 +438,50 @@ export default function App() {
         ) : (
           owner.role === "master_owner" ? <div className="owner-session">
             <p className="session-note">Signed in as {owner.email}</p>
+            <section className="security-tools">
+              <h2>Owner Account &amp; Security</h2>
+              <p className="session-note">Verified identity information and contact changes are private to the Master Owner account.</p>
+              <button type="button" className="secondary" onClick={loadOwnerIdentity} disabled={busy}>Load verified identity details</button>
+              {ownerIdentity && <article className="session-item">
+                <p>Current email: <strong>{ownerIdentity.email}</strong></p>
+                <small>{ownerIdentity.emailVerified ? "Verified" : "Not verified"}</small>
+                <p>Current phone: <strong>{ownerIdentity.phoneNumber ?? "Not configured"}</strong></p>
+                <small>{ownerIdentity.phoneVerified ? "Verified" : "Not verified"}</small>
+              </article>}
+              <h3>Change verified email</h3>
+              <form className="security-form" onSubmit={event => requestIdentityChange(event, "email_change")}>
+                <label htmlFor="owner-new-email">New email address</label>
+                <input id="owner-new-email" type="email" required value={newOwnerEmail} onChange={e => setNewOwnerEmail(e.target.value)} />
+                <label htmlFor="owner-email-reauth">Re-enter Owner password</label>
+                <input id="owner-email-reauth" type="password" minLength={12} maxLength={128} required value={identityCurrentPassword} onChange={e => setIdentityCurrentPassword(e.target.value)} />
+                <button type="submit" disabled={busy}>Verify and request email change</button>
+              </form>
+              <h3>Change verified phone</h3>
+              <form className="security-form" onSubmit={event => requestIdentityChange(event, "phone_change")}>
+                <label htmlFor="owner-new-phone">New phone number (international format, e.g. +919876543210)</label>
+                <input id="owner-new-phone" type="tel" pattern="\+[1-9][0-9]{7,14}" required value={newOwnerPhone} onChange={e => setNewOwnerPhone(e.target.value)} />
+                <label htmlFor="owner-phone-reauth">Re-enter Owner password</label>
+                <input id="owner-phone-reauth" type="password" minLength={12} maxLength={128} required value={identityCurrentPassword} onChange={e => setIdentityCurrentPassword(e.target.value)} />
+                <button type="submit" disabled={busy}>Verify and request phone change</button>
+              </form>
+              {identityPurpose && <form className="security-form" onSubmit={confirmIdentityChange}>
+                <h3>Confirm new {identityPurpose === "email_change" ? "email" : "phone"}</h3>
+                <label htmlFor="owner-identity-code">Six-digit verification code</label>
+                <input id="owner-identity-code" inputMode="numeric" pattern="[0-9]{6}" minLength={6} maxLength={6} required value={identityCode} onChange={e => setIdentityCode(e.target.value)} />
+                <button type="submit" disabled={busy}>Confirm verified contact</button>
+              </form>}
+              <h3>Offline identity recovery codes</h3>
+              <p className="session-note">Generate these before losing access to your old email or phone. They are separate from password recovery codes.</p>
+              <form className="security-form" onSubmit={generateIdentityRecoveryCodes}>
+                <label htmlFor="owner-identity-recovery-password">Re-enter Owner password</label>
+                <input id="owner-identity-recovery-password" type="password" minLength={12} maxLength={128} required value={identityRecoveryPassword} onChange={e => setIdentityRecoveryPassword(e.target.value)} />
+                <button type="submit" disabled={busy}>Generate identity recovery codes</button>
+              </form>
+              {identityRecoveryCodes.length > 0 && <article className="session-item">
+                <p><strong>Save these codes now. They are shown only once.</strong></p>
+                <ol>{identityRecoveryCodes.map(code => <li key={code}><code>{code}</code></li>)}</ol>
+              </article>}
+            </section>
             {pinCreated ? (
               <>
                 <p className="success-note">Security PIN is configured. Your PIN cannot be displayed again.</p>
