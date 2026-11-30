@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { Pool, PoolClient } from "pg";
 import argon2 from "argon2";
@@ -10,6 +10,11 @@ type DeliveryMessage = { channel: Channel; destination: string; event: string; c
 type Delivery = (message: DeliveryMessage) => Promise<void>;
 
 const hash = (value: string) => createHash("sha256").update(value, "utf8").digest("hex");
+function otpHash(value: string): string {
+  const pepper = process.env.OWNER_VERIFICATION_PEPPER;
+  if (!pepper || Buffer.byteLength(pepper, "utf8") < 32) throw new Error("Owner verification pepper is not configured.");
+  return createHmac("sha256", pepper).update(value, "utf8").digest("hex");
+}
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const phonePattern = /^\+[1-9][0-9]{7,14}$/;
 
@@ -89,7 +94,7 @@ async function issueChallenge(
        (user_id, channel, purpose, target_value, code_hash, recovery_code_id, expires_at)
      VALUES ($1,$2,$3,$4,$5,$6,now() + interval '10 minutes')
      RETURNING id`,
-    [userId, channel, purpose, destination, hash(code), recoveryCodeId ?? null]
+    [userId, channel, purpose, destination, otpHash(code), recoveryCodeId ?? null]
   );
   try {
     await delivery({ channel, destination, event: purpose, code, expiresInMinutes: 10 });
@@ -267,7 +272,7 @@ export async function registerOwnerIdentityRoutes(
           [owner.id, request.body.purpose]
         );
         const item = challenge.rows[0];
-        if (!item || item.failed_attempts >= 5 || !safeEqual(item.code_hash, hash(request.body.code))) {
+        if (!item || item.failed_attempts >= 5 || !safeEqual(item.code_hash, otpHash(request.body.code))) {
           if (item) await client.query("UPDATE owner_identity_challenges SET failed_attempts=failed_attempts+1 WHERE id=$1", [item.id]);
           await client.query("INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1,'owner.identity.verification_denied','user',$1,'denied')", [owner.id]);
           await client.query("COMMIT");
