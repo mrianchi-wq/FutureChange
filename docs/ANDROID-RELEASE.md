@@ -38,3 +38,13 @@ The preview workflow can build an installable debug APK, but it does not by itse
 - Configure API environment variable `WEB_ORIGINS` as a comma-separated list of exact production web origins.
 - Configure the API database and all other production secrets in the hosting environment, never in source code.
 - The debug APK can compile without the production API URL, but the mobile client deliberately refuses to send credentials to an unset or non-HTTPS API address.
+
+## Owner release setup steps
+1. Create and retain the Android upload/signing keystore on a device or computer you control. Keep at least one offline backup in a secure location.
+2. In GitHub, open the repository Settings → Secrets and variables → Actions.
+3. Add repository secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD`. Encode the keystore file as Base64 locally; do not paste the keystore or any password into ChatGPT.
+4. Add repository variable `FUTURECHANGE_API_BASE_URL` containing the real deployed API HTTPS URL.
+5. Configure `WEB_ORIGINS` in the API hosting environment with the exact production website origin(s).
+6. After production API deployment and device verification, open Actions → FutureChange Android preview APK → Run workflow and select `release=true`. The release job verifies all required values exist, signs the release APK, runs apksigner verification, and uploads APK plus SHA-256 checksum.
+
+Do not run the signed release job until the production API is deployed and tested. The current debug APK is not a substitute for a working deployment.
