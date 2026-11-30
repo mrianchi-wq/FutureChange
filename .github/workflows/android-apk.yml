@@ -66,6 +66,13 @@ jobs:
       - name: Assemble Android debug APK
         working-directory: apps/web/android
         run: ./gradlew --no-daemon assembleDebug
+      - name: Upload web production build
+        uses: actions/upload-artifact@v4
+        with:
+          name: futurechange-web-dist-${{ github.sha }}
+          path: apps/web/dist/
+          if-no-files-found: error
+          retention-days: 14
       - name: Upload installable debug APK
         uses: actions/upload-artifact@v4
         with:
