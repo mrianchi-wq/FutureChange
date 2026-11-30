@@ -40,11 +40,14 @@ await app.register(rateLimit, {
 
 await registerCsrfProtection(app);
 
-app.get("/health", async () => ({
-  status: "ok",
-  service: "futurechange-api",
-  version: "0.2.0"
-}));
+app.get("/health", async (_request, reply) => {
+  try {
+    await pool.query("SELECT 1");
+    return reply.send({ status: "ok", service: "futurechange-api", version: "0.2.0" });
+  } catch {
+    return reply.code(503).send({ status: "unhealthy", service: "futurechange-api" });
+  }
+});
 
 await registerAuthRoutes(app, pool);
 await registerOwnerIdentityRoutes(app, pool);
