@@ -58,3 +58,10 @@ test("resume version history is restricted to the authenticated applicant", asyn
     const query = stub.statements.find(x => x.sql.includes("FROM applicant_resume_profile_versions")); assert.deepEqual(query?.params, [USER_ID]);
   } finally { await app.close(); }
 });
+test("resume version restore requires an authenticated applicant", async () => {
+  const stub = fixture(false); const app = await createApp(stub.pool);
+  try {
+    const response = await app.inject({ method: "POST", url: "/resume/versions/1/restore", payload: {} });
+    assert.equal(response.statusCode, 401);
+  } finally { await app.close(); }
+});
