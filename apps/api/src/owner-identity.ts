@@ -406,7 +406,7 @@ export async function registerOwnerIdentityRoutes(
           [request.body.currentEmail.trim().toLowerCase(), purpose]
         );
         const item = challenge.rows[0];
-        if (!item || item.failed_attempts >= 5 || !safeEqual(item.code_hash, hash(request.body.code))) {
+        if (!item || item.failed_attempts >= 5 || !safeEqual(item.code_hash, otpHash(request.body.code))) {
           if (item) await client.query("UPDATE owner_identity_challenges SET failed_attempts=failed_attempts+1 WHERE id=$1", [item.id]);
           await client.query("INSERT INTO audit_events(actor_user_id,action,target_type,outcome) VALUES(NULL,'owner.identity.recovery.denied','owner_account','denied')");
           await client.query("COMMIT");
