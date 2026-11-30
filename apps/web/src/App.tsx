@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
+import { Capacitor } from "@capacitor/core";
 import ApplicantAutomation from "./ApplicantAutomation";
 import ResumeBuilder from "./ResumeBuilder";
 import PortfolioBuilder, { PublicPortfolioPage } from "./Portfolio";
@@ -483,6 +484,7 @@ export default function App() {
 
   return (
     <main className="shell">
+      {Capacitor.isNativePlatform() && !API_BASE && <div className="backend-setup-warning" role="status"><strong>Android development preview</strong><p>The backend API URL has not been configured in this build. Sign-in and live workspace features will work after a deployed HTTPS API URL is supplied to the Android build.</p></div>}
       <nav className="nav">
         <div className="brand"><span className="mark">F</span> FUTURECHANGE</div>
         <div className="nav-tools"><span className="nav-note">{owner?.role === "master_owner" ? "MASTER OWNER SECURITY" : "AI CAREER ASSISTANT"}</span><details className="owner-entry-menu"><summary>Settings</summary><div className="owner-entry-menu-content"><ThemeSettings /><button type="button" className="secondary" onClick={() => { setOwnerEntryOpen(value => !value); setPassword(""); setMessage(ownerEntryOpen ? "Sign in to your FutureChange account." : "Private Master Owner sign-in."); }}>{ownerEntryOpen ? "Return to account sign-in" : "Master Owner sign-in"}</button></div></details></div>
