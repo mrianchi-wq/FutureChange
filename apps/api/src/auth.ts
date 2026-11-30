@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { Pool, PoolClient } from "pg";
 import argon2 from "argon2";
@@ -52,6 +52,12 @@ function validPassword(value: string): boolean {
 
 function digest(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
+}
+
+function ownerVerificationDigest(value: string): string {
+  const pepper = process.env.OWNER_VERIFICATION_PEPPER;
+  if (!pepper || Buffer.byteLength(pepper, "utf8") < 32) throw new Error("Owner verification pepper is not configured.");
+  return createHmac("sha256", pepper).update(value, "utf8").digest("hex");
 }
 
 function cookieValue(request: FastifyRequest, name: string): string | null {
@@ -263,7 +269,7 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
         await client.query("BEGIN");
         const verifiedEmail = await client.query(
           "SELECT id FROM owner_identity_challenges WHERE user_id IS NULL AND channel = 'email' AND purpose = 'bootstrap_email' AND target_value = $1 AND code_hash = $2 AND consumed_at IS NULL AND expires_at > now() AND failed_attempts < 5 ORDER BY created_at DESC LIMIT 1 FOR UPDATE",
-          [email, digest(request.body.emailVerificationCode)]
+          [email, ownerVerificationDigest(request.body.emailVerificationCode)]
         );
         if (!verifiedEmail.rowCount) {
           await client.query("ROLLBACK");
