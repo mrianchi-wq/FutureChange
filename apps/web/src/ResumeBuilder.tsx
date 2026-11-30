@@ -1,4 +1,8 @@
 import { useEffect, useState } from "react";
+import { Capacitor } from "@capacitor/core";
+import { Directory, Filesystem } from "@capacitor/filesystem";
+import { Share } from "@capacitor/share";
+import { jsPDF } from "jspdf";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
 type Experience = { role: string; employer: string; location: string; startDate: string; endDate: string; details: string };
@@ -30,6 +34,7 @@ export default function ResumeBuilder() {
   const [jobDescription, setJobDescription] = useState("");
   const [analysis, setAnalysis] = useState<{readinessScore:number;matchScore:number;matchedKeywords:string[];missingKeywords:string[];suggestions:string[];disclaimer:string} | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [template, setTemplate] = useState<"modern"|"classic">("modern");
   useEffect(() => {
     request("/resume/profile").then(({response,data}) => {
@@ -62,6 +67,44 @@ export default function ResumeBuilder() {
     } catch(error) { setMessage(error instanceof Error ? error.message : "Resume could not be saved."); }
     finally { setBusy(false); }
   }
+  async function downloadPdf() {
+    setExporting(true);
+    try {
+      const doc = new jsPDF({orientation:"portrait",unit:"mm",format:"a4"});
+      const left=18, right=192, width=right-left;
+      let y=20;
+      const pageSpace=(needed:number)=>{if(y+needed>280){doc.addPage();y=20;}};
+      const paragraph=(value:string,size=10,bold=false)=>{
+        if(!value.trim())return;
+        doc.setFont("helvetica",bold?"bold":"normal");doc.setFontSize(size);
+        const lines=doc.splitTextToSize(value,width);
+        pageSpace(lines.length*5+2);doc.text(lines,left,y);y+=lines.length*5+2;
+      };
+      const section=(heading:string)=>{
+        pageSpace(12);y+=3;doc.setFont("helvetica","bold");doc.setFontSize(10);doc.setTextColor(35,65,105);
+        doc.text(heading.toUpperCase(),left,y);y+=2;doc.setDrawColor(190,200,215);doc.line(left,y,right,y);y+=6;doc.setTextColor(28,38,55);
+      };
+      doc.setTextColor(22,36,60);doc.setFont("helvetica","bold");doc.setFontSize(23);
+      doc.text(resume.fullName||"Your Name",left,y);y+=9;
+      if(resume.headline){doc.setFont("helvetica","normal");doc.setFontSize(12);doc.setTextColor(50,82,125);doc.text(doc.splitTextToSize(resume.headline,width),left,y);y+=7;}
+      doc.setTextColor(70,80,95);paragraph([resume.email,resume.phone,resume.location].filter(Boolean).join("  |  "),9);
+      if(resume.summary){section("Professional Summary");paragraph(resume.summary);}
+      if(resume.skills.length){section("Core Skills");paragraph(resume.skills.join("  ·  "));}
+      if(resume.experience.length){section("Work Experience");for(const item of resume.experience){pageSpace(18);paragraph(item.role,11,true);paragraph([item.employer,item.location,[item.startDate,item.endDate].filter(Boolean).join(" – ")].filter(Boolean).join("  |  "),9,true);paragraph(item.details);}}
+      if(resume.education.length){section("Education");for(const item of resume.education){pageSpace(15);paragraph(item.qualification,10,true);paragraph([item.institution,item.year].filter(Boolean).join("  |  "),9);if(item.details)paragraph(item.details);}}
+      if(resume.certifications.length){section("Certifications");for(const item of resume.certifications)paragraph([item.name,item.issuer,item.year].filter(Boolean).join("  |  "));}
+      const fileName=(resume.fullName||"FutureChange").toLocaleLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")||"futurechange";
+      const filename=fileName+"-cv.pdf";
+      if(Capacitor.isNativePlatform()){
+        const data=doc.output("datauristring").split(",")[1];
+        const saved=await Filesystem.writeFile({path:filename,data,directory:Directory.Cache,recursive:true});
+        await Share.share({title:"Your FutureChange CV",url:saved.uri,dialogTitle:"Save or share your CV"});
+      }else{doc.save(filename);}
+      setMessage("Your CV PDF is ready.");
+    }catch(error){setMessage(error instanceof Error?error.message:"Could not export your CV as PDF.");}
+    finally{setExporting(false);}
+  }
+
   async function analyze() {
     setAnalyzing(true); setAnalysis(null);
     try {
@@ -105,7 +148,7 @@ export default function ResumeBuilder() {
       <button type="button" className="secondary" onClick={()=>update("certifications",resume.certifications.filter((_,i)=>i!==index))}>Remove certification</button>
     </article>)}
     <button type="button" className="secondary" onClick={addCertification}>+ Add certification</button>
-    <div className="resume-actions"><label className="resume-field">CV layout<select value={template} onChange={e=>setTemplate(e.target.value as "modern"|"classic")}><option value="modern">Modern professional</option><option value="classic">Classic formal</option></select></label><button type="button" onClick={save} disabled={busy || !resume.fullName.trim()}>{busy ? "Saving…" : "Save CV / Resume"}</button><button type="button" className="secondary" onClick={()=>window.print()}>Print / Save as PDF</button></div>
+    <div className="resume-actions"><label className="resume-field">CV layout<select value={template} onChange={e=>setTemplate(e.target.value as "modern"|"classic")}><option value="modern">Modern professional</option><option value="classic">Classic formal</option></select></label><button type="button" onClick={save} disabled={busy || !resume.fullName.trim()}>{busy ? "Saving…" : "Save CV / Resume"}</button><button type="button" className="secondary" onClick={downloadPdf} disabled={exporting}>{exporting?"Preparing PDF…":"Download PDF"}</button><button type="button" className="secondary" onClick={()=>window.print()}>Print preview</button></div>
     <article className={`resume-print resume-print-${template}`}>
       <header><h1>{resume.fullName || "Your Name"}</h1>{resume.headline && <h2>{resume.headline}</h2>}<p>{[resume.email,resume.phone,resume.location].filter(Boolean).join("  ·  ")}</p></header>
       {resume.summary && <section><h3>Professional Summary</h3><p>{resume.summary}</p></section>}
