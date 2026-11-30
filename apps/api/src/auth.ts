@@ -387,13 +387,6 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
         );
         return reply.code(401).send({ error: "Invalid email or password." });
       }
-      if (account.role === "master_owner") {
-        await pool.query(
-          "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'auth.login.owner_route_required', 'user', $1, 'denied')",
-          [account.id]
-        );
-        return genericFailure();
-      }
       const unlocked = await pool.query<{ user_id: string }>(
         `UPDATE user_credentials SET failed_login_count = 0, locked_until = NULL, updated_at = now()
           WHERE user_id = $1 AND (locked_until IS NULL OR locked_until <= now())
@@ -503,6 +496,13 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
       // Re-check lockout atomically after password verification. A concurrent
       // failed login may have reached the lockout threshold after the initial
       // account read; a stale unlocked snapshot must never issue a new session.
+      if (account.role === "master_owner") {
+        await pool.query(
+          "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'auth.login.owner_route_required', 'user', $1, 'denied')",
+          [account.id]
+        );
+        return genericFailure();
+      }
       const unlocked = await pool.query<{ user_id: string }>(
         `UPDATE user_credentials
             SET failed_login_count = 0, locked_until = NULL, updated_at = now()
