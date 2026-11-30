@@ -32,6 +32,9 @@ function fixture(options: { authenticated?: boolean; permissionFound?: boolean }
         if (sql.includes("UPDATE job_application_records")) {
           return { rows: [{ id: params?.[0], job_title: "Recruitment Assistant", status: params?.[2], updated_at: new Date() }], rowCount: 1 };
         }
+        if (sql.includes("INSERT INTO applicant_job_preferences")) {
+          return { rows: [{ scope: JSON.parse(String(params?.[1])), updated_at: new Date() }], rowCount: 1 };
+        }
         if (sql.includes("INSERT INTO applicant_automation_permissions")) {
           return { rows: [{
             id: PERMISSION_ID, status: "active", consent_version: JOB_AGENT_CONSENT_VERSION,
@@ -233,7 +236,7 @@ test("job matching requires an authenticated applicant and active permission", a
       headers: { cookie: "fc_session=valid-session" }
     });
     assert.equal(response.statusCode, 409);
-    assert.match(response.json().error, /active advance-application permission/i);
+    assert.match(response.json().error, /save your job search preferences/i);
   } finally { await app.close(); }
 });
 
@@ -283,5 +286,43 @@ test("manual application tracking requires authentication", async () => {
     const response = await app.inject({ method: "POST", url: "/job-applications/manual", payload: { jobTitle: "Recruitment Assistant" } });
     assert.equal(response.statusCode, 401);
     assert.equal(stub.statements.length, 0);
+  } finally { await app.close(); }
+});
+
+test("job search preferences can be saved without granting application submission consent", async () => {
+  const stub = fixture();
+  const app = await appFor(stub.pool);
+  const scope = {
+    jobTitles: ["Customer Support Associate"],
+    keywords: ["email support", "customer service"],
+    locations: ["Remote", "Shillong"],
+    workModes: ["remote"],
+    employmentTypes: ["full-time"],
+    excludedEmployers: [],
+    approvedSources: [],
+    approvedProfileVersion: "resume-v2"
+  };
+  try {
+    const response = await app.inject({
+      method: "PUT",
+      url: "/job-preferences",
+      headers: { cookie: "fc_session=valid-session" },
+      payload: { scope }
+    });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json().preferences.scope, scope);
+    const insert = stub.statements.find(x => x.sql.includes("INSERT INTO applicant_job_preferences"));
+    assert.equal(insert?.params?.[0], USER_ID);
+    assert.deepEqual(JSON.parse(String(insert?.params?.[1])), scope);
+    assert.equal(stub.statements.some(x => x.sql.includes("INSERT INTO applicant_automation_permissions")), false);
+  } finally { await app.close(); }
+});
+
+test("job search preferences require authentication", async () => {
+  const stub = fixture({ authenticated: false });
+  const app = await appFor(stub.pool);
+  try {
+    const response = await app.inject({ method: "GET", url: "/job-preferences" });
+    assert.equal(response.statusCode, 401);
   } finally { await app.close(); }
 });
