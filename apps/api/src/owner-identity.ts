@@ -57,7 +57,7 @@ async function configuredDelivery(message: DeliveryMessage): Promise<void> {
   if (!response.ok) throw new Error("Owner verification delivery failed.");
 }
 
-async function requireOwner(pool: Pool, request: FastifyRequest, reply: FastifyReply) {
+export async function requireOwner(pool: Pool, request: FastifyRequest, reply: FastifyReply) {
   const owner = await loadSession(pool, request);
   if (!owner) {
     reply.code(401).send({ error: "Authentication required." });
