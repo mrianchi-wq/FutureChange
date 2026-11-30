@@ -5,8 +5,7 @@
 Keep the existing FutureChange Google AI Studio work and the GitHub source repository aligned without losing either environment's changes.
 
 **Repository:** `mrianchi-wq/FutureChange`  
-**Development branch:** `feature/stage-a-cv-resume-engine`  
-**Current development branch:** `feature/stage-a-cv-resume-engine` (feature branch; check GitHub for its latest commit before syncing). The Master Owner security branch is its base; `main` remains preserved.
+**Development branch:** `feature/stage-a-cv-resume-engine` (based on the Master Owner security branch). Check GitHub for its latest commit before syncing; `main` remains preserved.
 
 This guide is a safety procedure, not proof that an AI Studio connection already exists. The GitHub repository is not currently verified as linked to the user's AI Studio workspace. Do not import or overwrite the original AI Studio project until its current files have been backed up and compared.
 
@@ -66,8 +65,9 @@ Google's current Build-mode documentation describes both importing an existing r
 
 ## Current repository safeguards and limitations
 
-- The current feature branch contains CV/resume, portfolio, job discovery/matching, applicant tracking, notifications, Smart AI read-only tools, referral and recruitment foundations. It is still a development branch, not a production release.
-- A Capacitor wrapper and Android debug-build workflow are present. The provisional package ID is `com.futurechange.app`; final signing and Play Store identity are not approved.
+- The current feature branch contains CV/resume, portfolio, job discovery/matching, applicant tracking, notifications, Smart AI read tools and explicit-intent private draft/record actions, referral audit and B2B recruitment foundations. It is still a development branch, not a production release.
+- A Capacitor wrapper and Android debug-build workflow are present. The provisional package ID is `com.futurechange.app`; final signing and Play Store identity are not approved. The debug APK still needs a deployed HTTPS API URL for live sign-in and workspace operations.
+- Automatic job submission remains disabled. See `docs/JOB-APPLICATION-SUBMISSION-INTEGRATIONS.md` for the employer-issued ATS credentials and safety requirements.
 
 - The repository README states that the project is not production-ready.
 - PostgreSQL RLS and a restricted runtime database role are not yet configured.
