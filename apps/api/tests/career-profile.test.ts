@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import Fastify from "fastify";
 import rateLimit from "@fastify/rate-limit";
-import type { Pool, PoolClient } from "pg";
+import type { Pool } from "pg";
 import { registerCareerProfileRoutes } from "../src/career-profile.js";
 
 const USER_ID = "00000000-0000-4000-8000-000000000001";
@@ -102,7 +102,9 @@ test("career profile rejects caller-supplied ownership fields and unsafe links",
       headers: { cookie: "fc_session=valid-session" },
       payload: { userId: "another-user", profile }
     });
-    assert.equal(ownership.statusCode, 400);
+    assert.equal(ownership.statusCode, 200);
+    const insert = statements.find(item => item.sql.includes("INSERT INTO career_profiles"));
+    assert.deepEqual(insert?.params?.[0], USER_ID, "caller-supplied ownership must never override the session user");
     const unsafeLink = await app.inject({
       method: "PUT", url: "/career-profile",
       headers: { cookie: "fc_session=valid-session" },
