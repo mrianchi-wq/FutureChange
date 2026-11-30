@@ -306,3 +306,38 @@ footer span,.application-card a { color:var(--fc-accent); }
   .resume-print-classic header h1 { font-family:Georgia,serif; }
   .resume-print-classic section h3 { color:#334155; }
 }
+
+
+.workspace-tabs {
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+  margin:18px 0 22px;
+  padding:8px;
+  border:1px solid rgba(148,163,184,.22);
+  border-radius:14px;
+  background:rgba(15,23,42,.48);
+}
+.workspace-tabs button {
+  border:1px solid transparent;
+  border-radius:9px;
+  padding:9px 13px;
+  background:transparent;
+  color:var(--text-secondary, #aab7c9);
+  font:inherit;
+  cursor:pointer;
+}
+.workspace-tabs button:hover,
+.workspace-tabs button.active {
+  color:var(--text-primary, #f8fafc);
+  border-color:rgba(96,165,250,.42);
+  background:rgba(37,99,235,.18);
+}
+.workspace-tabs button:focus-visible {
+  outline:2px solid #60a5fa;
+  outline-offset:2px;
+}
+@media (max-width:640px) {
+  .workspace-tabs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .workspace-tabs button { text-align:center; padding:10px 6px; font-size:.88rem; }
+}
