@@ -6,6 +6,7 @@ import { registerTenantRoutes } from "./tenancy.js";
 import { registerJobApplicationRoutes } from "./job-applications.js";
 import { registerResumeRoutes } from "./resume.js";
 import { registerPortfolioRoutes } from "./portfolio.js";
+import { registerJobSourceRoutes } from "./job-source-connectors.js";
 import { registerOwnerIdentityRoutes } from "./owner-identity.js";
 import { registerCsrfProtection } from "./csrf.js";
 
@@ -47,6 +48,7 @@ await registerTenantRoutes(app, pool);
 await registerJobApplicationRoutes(app, pool);
 await registerResumeRoutes(app, pool);
 await registerPortfolioRoutes(app, pool);
+await registerJobSourceRoutes(app, pool);
 
 app.addHook("onClose", async () => {
   await pool.end();
