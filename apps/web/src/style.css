@@ -260,3 +260,16 @@ footer span,.application-card a { color:var(--fc-accent); }
 
 .notification-count { display:inline-flex; align-items:center; justify-content:center; min-width:1.4rem; height:1.4rem; margin-left:.4rem; padding:0 .35rem; border-radius:999px; background:#d7e8ff; color:#10264a; font-size:.8rem; }
 .notification-inbox { margin-top:1.25rem; }
+
+
+.assistant-dock { position: fixed; right: 1rem; bottom: 1rem; z-index: 20; width: min(390px, calc(100vw - 2rem)); max-height: min(70vh, 620px); display: flex; flex-direction: column; gap: .7rem; padding: 1rem; border: 1px solid rgba(140,170,220,.35); border-radius: 1rem; background: rgba(10,20,40,.97); color: #f5f7ff; box-shadow: 0 16px 48px rgba(0,0,0,.3); }
+.assistant-dock-copy { display:flex; flex-direction:column; gap:.15rem; }
+.assistant-dock-copy span,.assistant-dock small { opacity:.7; font-size:.78rem; }
+.assistant-messages { overflow:auto; min-height:90px; max-height:350px; display:flex; flex-direction:column; gap:.5rem; }
+.assistant-message { padding:.65rem .8rem; border-radius:.75rem; background:rgba(255,255,255,.07); }
+.assistant-message.user { align-self:flex-end; background:rgba(70,120,210,.25); max-width:90%; }
+.assistant-message p { margin:.25rem 0 0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.assistant-message small { text-transform:uppercase; letter-spacing:.08em; }
+.assistant-composer { display:flex; gap:.5rem; align-items:stretch; }
+.assistant-composer textarea { flex:1; min-width:0; resize:vertical; }
+@media (max-width:600px) { .assistant-dock { right:.5rem; bottom:.5rem; width:calc(100vw - 1rem); max-height:55vh; } }
