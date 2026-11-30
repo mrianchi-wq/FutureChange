@@ -4,6 +4,7 @@ import type { FastifyInstance } from "fastify";
 import { loadSession } from "./auth.js";
 import { withUserTransaction } from "./tenant-context.js";
 import { createApplicantNotification } from "./notification-service.js";
+import { requireOwner } from "./owner-identity.js";
 
 const REWARD_PAISE:Record<string,number>={"1_month":10000,"3_months":20000,"6_months":30000,"12_months":50000};
 
@@ -57,6 +58,19 @@ async function ensureCode(pool:Pool,userId:string){
 }
 
 export async function registerReferralRoutes(app:FastifyInstance,pool:Pool):Promise<void>{
+  app.get("/owner/referrals/ledger",async(request,reply)=>{
+    const owner=await requireOwner(pool,request,reply);if(!owner)return;
+    const data=await withUserTransaction(pool,owner.id,async client=>{
+      const totals=await client.query("SELECT status,count(*)::int AS reward_count,COALESCE(sum(reward_amount_paise),0)::bigint AS amount_paise FROM referral_reward_ledger GROUP BY status ORDER BY status");
+      const rewards=await client.query(
+        "SELECT r.id,r.plan_code,r.reward_amount_paise,r.status,r.created_at,r.paid_at,ref.email AS referrer_email,ref.display_name AS referrer_name,customer.email AS referred_email,customer.display_name AS referred_name,p.provider,p.provider_event_id,p.paid_at AS purchase_paid_at FROM referral_reward_ledger r JOIN app_users ref ON ref.id=r.referrer_user_id JOIN app_users customer ON customer.id=r.referred_user_id JOIN verified_subscription_purchases p ON p.id=r.purchase_id ORDER BY r.created_at DESC LIMIT 500"
+      );
+      return {totals:totals.rows,rewards:rewards.rows};
+    });
+    return reply.send({ledger:data,readOnly:true,payoutsEnabled:false});
+  });
+
+
   app.get("/referrals/me",async(request,reply)=>{
     const user=await loadSession(pool,request);if(!user)return reply.code(401).send({error:"Authentication required."});
     try{
