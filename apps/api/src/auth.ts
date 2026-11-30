@@ -21,7 +21,7 @@ const PASSWORD_MIN_BYTES = 12;
 const PASSWORD_MAX_BYTES = 128;
 
 type AuthBody = { email: string; password: string };
-type OwnerSetupBody = AuthBody & { displayName: string; setupToken: string };
+type OwnerSetupBody = AuthBody & { displayName: string; setupToken: string; emailVerificationCode: string };
 type SecurityPinBody = { pin: string; confirmPin?: string; scope?: OwnerActionScope; password?: string };
 type OwnerPasswordChangeBody = { currentPassword: string; newPassword: string; confirmPassword: string };
 type OwnerRecoveryCodesBody = { currentPassword: string };
@@ -228,12 +228,12 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
         body: {
           type: "object",
           additionalProperties: false,
-          required: ["email", "password", "displayName", "setupToken"],
+          required: ["email", "password", "displayName", "setupToken", "emailVerificationCode"],
           properties: {
             email: { type: "string", minLength: 3, maxLength: 254 },
             password: { type: "string", minLength: 12, maxLength: 128 },
             displayName: { type: "string", minLength: 1, maxLength: 100 },
-            setupToken: { type: "string", minLength: 32, maxLength: 512 }
+            setupToken: { type: "string", minLength: 32, maxLength: 512 }, emailVerificationCode: { type: "string", minLength: 6, maxLength: 6, pattern: "^[0-9]{6}$" }
           }
         }
       }
@@ -249,6 +249,10 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
       if (!validEmail(email) || !displayName || !validPassword(request.body.password)) {
         return reply.code(400).send({ error: "Please check the supplied details and password requirements." });
       }
+      const bootstrapEmail = (process.env.OWNER_SETUP_EMAIL ?? "").trim().toLowerCase();
+      if (!bootstrapEmail || email !== bootstrapEmail) {
+        return reply.code(403).send({ error: "Owner enrollment identity is not authorized." });
+      }
       if (!setupTokenMatches(request.body.setupToken, expectedToken)) {
         return reply.code(403).send({ error: "Owner setup is unavailable or the setup authorization is invalid." });
       }
@@ -257,6 +261,15 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
       let userId: string;
       try {
         await client.query("BEGIN");
+        const verifiedEmail = await client.query(
+          "SELECT id FROM owner_identity_challenges WHERE user_id IS NULL AND channel = 'email' AND purpose = 'bootstrap_email' AND target_value = $1 AND code_hash = $2 AND consumed_at IS NULL AND expires_at > now() AND failed_attempts < 5 ORDER BY created_at DESC LIMIT 1 FOR UPDATE",
+          [email, digest(request.body.emailVerificationCode)]
+        );
+        if (!verifiedEmail.rowCount) {
+          await client.query("ROLLBACK");
+          return reply.code(403).send({ error: "Owner email verification is invalid or expired." });
+        }
+        await client.query("UPDATE owner_identity_challenges SET consumed_at = now() WHERE id = $1 AND consumed_at IS NULL", [verifiedEmail.rows[0].id]);
         const existing = await client.query(
           "SELECT 1 FROM platform_roles WHERE role = 'master_owner' AND revoked_at IS NULL LIMIT 1"
         );
@@ -266,7 +279,7 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
         }
 
         const user = await client.query<{ id: string }>(
-          "INSERT INTO app_users (email, display_name) VALUES ($1, $2) RETURNING id",
+          "INSERT INTO app_users (email, display_name, email_verified_at) VALUES ($1, $2, now()) RETURNING id",
           [email, displayName]
         );
         userId = user.rows[0].id;
