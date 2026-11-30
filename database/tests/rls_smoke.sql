@@ -4,7 +4,8 @@ BEGIN;
 INSERT INTO app_users (id,email,display_name) VALUES
   ('10000000-0000-4000-8000-000000000001','rls-applicant-a@futurechange.test','RLS Applicant A'),
   ('10000000-0000-4000-8000-000000000002','rls-agency-user@futurechange.test','RLS Agency User'),
-  ('10000000-0000-4000-8000-000000000003','rls-unrelated-user@futurechange.test','RLS Unrelated User')
+  ('10000000-0000-4000-8000-000000000003','rls-unrelated-user@futurechange.test','RLS Unrelated User'),
+  ('10000000-0000-4000-8000-000000000004','rls-viewer@futurechange.test','RLS Viewer')
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO organizations (id,name,organization_type,created_by_user_id)
@@ -16,7 +17,9 @@ VALUES ('30000000-0000-4000-8000-000000000001','agency','RLS Smoke Workspace',NU
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO workspace_memberships (workspace_id,user_id,role,status)
-VALUES ('30000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002','owner','active')
+VALUES
+  ('30000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002','owner','active'),
+  ('30000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000004','viewer','active')
 ON CONFLICT (workspace_id,user_id) DO UPDATE SET role=EXCLUDED.role,status=EXCLUDED.status;
 
 INSERT INTO applicant_resume_profiles (id,applicant_user_id,profile_name,profile_data)
@@ -93,4 +96,28 @@ BEGIN
 END
 $$;
 
+SELECT set_config('app.current_user_id','10000000-0000-4000-8000-000000000004',true);
+DO $
+BEGIN
+  IF (SELECT count(*) FROM agency_candidates) <> 1 THEN
+    RAISE EXCEPTION 'Workspace viewer should be able to read candidate records.';
+  END IF;
+  BEGIN
+    INSERT INTO agency_candidates(workspace_id,organization_id,created_by_user_id,full_name,source)
+    VALUES ('30000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000004','Viewer Must Not Add','rls_smoke');
+    RAISE EXCEPTION 'Workspace viewer was able to add a candidate.';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+  BEGIN
+    INSERT INTO organization_job_requisitions(workspace_id,organization_id,created_by_user_id,title,work_mode,employment_type,description)
+    VALUES ('30000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000004','Viewer Must Not Create','remote','full-time','This requisition must be rejected by the workspace role policy.');
+    RAISE EXCEPTION 'Workspace viewer was able to create a requisition.';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+END
+$;
+
 ROLLBACK;
+
