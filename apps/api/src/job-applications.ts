@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import type { Pool } from "pg";
+import { randomUUID } from "node:crypto";
 import { loadSession } from "./auth.js";
 import { withUserTransaction } from "./tenant-context.js";
 import { rankVacancies, type JobMatchScope, type VacancyCandidate } from "./job-matching.js";
@@ -185,6 +186,51 @@ export async function registerJobApplicationRoutes(app: FastifyInstance, pool: P
       return reply.send({ events });
     }
   );
+
+
+  app.post<{ Body: { jobTitle: string; employerName?: string; jobLocation?: string; jobUrl?: string } }>("/job-applications/manual", {
+    config: { rateLimit: { max: 20, timeWindow: "1 hour" } },
+    schema: { body: { type: "object", additionalProperties: false, required: ["jobTitle"], properties: { jobTitle: { type: "string", minLength: 2, maxLength: 240 }, employerName: { type: "string", maxLength: 200 }, jobLocation: { type: "string", maxLength: 240 }, jobUrl: { type: "string", pattern: "^https?://", maxLength: 2048 } } } }
+  }, async (request, reply) => {
+    const user = await loadSession(pool, request);
+    if (!user) return reply.code(401).send({ error: "Authentication required." });
+    const idempotencyKey = "manual:" + randomUUID();
+    const application = await withUserTransaction(pool, user.id, async client => {
+      const inserted = await client.query(
+        "INSERT INTO job_application_records(applicant_user_id,source_key,job_title,employer_name,job_location,job_url,status,submission_mode,idempotency_key,submitted_at,status_source) VALUES($1,'manual',$2,$3,$4,$5,'submitted','manual',$6,now(),'applicant_reported') RETURNING id,job_title,employer_name,job_location,job_url,status,submission_mode,submitted_at,updated_at",
+        [user.id,request.body.jobTitle.trim(),request.body.employerName?.trim()||null,request.body.jobLocation?.trim()||null,request.body.jobUrl||null,idempotencyKey]
+      );
+      const row = inserted.rows[0];
+      await client.query("INSERT INTO job_application_events(application_id,applicant_user_id,event_type,to_status,source_key,details) VALUES($1,$2,'manual_application_recorded','submitted','manual',$3::jsonb)",[row.id,user.id,JSON.stringify({reportedBy:"applicant"})]);
+      await createApplicantNotification(client,user.id,"application","Application added to your tracker",row.job_title+" was recorded as submitted based on your report.",{applicationId:row.id,status:"submitted"});
+      return row;
+    });
+    return reply.code(201).send({ application });
+  });
+
+  app.post<{ Params: { applicationId: string }; Body: { status: string; note?: string } }>("/job-applications/:applicationId/status", {
+    config: { rateLimit: { max: 30, timeWindow: "1 hour" } },
+    schema: {
+      params: { type: "object", required: ["applicationId"], properties: { applicationId: { type: "string", format: "uuid" } } },
+      body: { type: "object", additionalProperties: false, required: ["status"], properties: { status: { type: "string", enum: ["received","under_review","interview_requested","assessment_requested","selected","rejected","withdrawn"] }, note: { type: "string", maxLength: 2000 } } }
+    }
+  }, async (request, reply) => {
+    const user = await loadSession(pool, request);
+    if (!user) return reply.code(401).send({ error: "Authentication required." });
+    const result = await withUserTransaction(pool, user.id, async client => {
+      const updated = await client.query(
+        "UPDATE job_application_records SET status=$3,status_source='applicant_reported',submitted_at=COALESCE(submitted_at,now()),updated_at=now() WHERE id=$1 AND applicant_user_id=$2 AND submission_mode='manual' RETURNING id,job_title,status,updated_at",
+        [request.params.applicationId,user.id,request.body.status]
+      );
+      if (!updated.rowCount) return null;
+      const row = updated.rows[0];
+      await client.query("INSERT INTO job_application_events(application_id,applicant_user_id,event_type,to_status,source_key,details) VALUES($1,$2,'applicant_status_update',$3,'manual',$4::jsonb)",[row.id,user.id,request.body.status,JSON.stringify({reportedBy:"applicant",note:(request.body.note??"").trim()})]);
+      await createApplicantNotification(client,user.id,"application","Application status updated",row.job_title+" is now marked: "+request.body.status.replace(/_/g," ")+".",{applicationId:row.id,status:request.body.status});
+      return row;
+    });
+    if (!result) return reply.code(404).send({ error: "Manually tracked application not found for this account." });
+    return reply.send({ application: result, statusSource: "applicant_reported" });
+  });
 
   app.get("/job-applications/automation-permissions", async (request, reply) => {
     const user = await loadSession(pool, request);
