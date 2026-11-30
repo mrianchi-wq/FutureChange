@@ -22,7 +22,7 @@ This is the delivery roadmap for the existing FutureChange repository. It is not
 
 - Applicant authentication/session foundation and Master Owner identity/security controls are in the feature branch.
 - Migrations and security tests run in disposable PostgreSQL CI.
-- Production database deployment, production RLS enforcement and external email/SMS delivery remain pending.
+- Applicant and workspace RLS plus a non-bypass runtime role are implemented and smoke-tested. A separate production login role must be granted membership and the remaining global/owner tables still need final security review. Production database deployment and external email/SMS delivery remain pending.
 
 ## Stage 3 — Workspace foundations and invitations
 <badge>Foundation implemented</badge>
@@ -96,7 +96,7 @@ This is the delivery roadmap for the existing FutureChange repository. It is not
 <badge color="warning">In progress</badge>
 
 - CI runs API tests, typecheck, web/API builds, ordered migration tests, container builds/smoke tests and a high/critical dependency audit gate (latest dependency audit reported zero vulnerabilities).
-- Production RLS, restricted DB runtime role, external provider verification, backup/restore drills, incident response, rate-limit tuning and penetration testing remain launch blockers.
+- Production runtime-login membership, review of remaining global/owner tables, external provider verification, backup/restore drills, incident response, rate-limit tuning and penetration testing remain launch blockers.
 
 ## Stage 13 — International expansion
 <badge color="secondary">Future</badge>
