@@ -110,7 +110,8 @@ export async function consumeOwnerActionGrant(
   requiredScope: OwnerActionScope
 ): Promise<boolean> {
   const owner = await loadSession(pool, request);
-  const token = cookieValue(request, OWNER_ACTION_COOKIE);
+  const mobileGrant = request.headers.authorization?.startsWith("Bearer ") ? request.headers["x-owner-action-token"] : undefined;
+  const token = (typeof mobileGrant === "string" ? mobileGrant : null) || cookieValue(request, OWNER_ACTION_COOKIE);
   const sessionToken = request.headers.authorization?.startsWith("Bearer ") ? request.headers.authorization.slice(7).trim() : cookieValue(request, SESSION_COOKIE);
   if (!owner || owner.role !== "master_owner" || !token || token.length > 200 || !sessionToken) {
     clearOwnerActionCookie(reply);
@@ -763,6 +764,13 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
         throw error;
       } finally {
         grantClient.release();
+      }
+      if (request.headers.authorization?.startsWith("Bearer ")) {
+        return reply.send({
+          verified: true, scope: request.body.scope,
+          expiresInSeconds: OWNER_ACTION_GRANT_TTL_SECONDS,
+          ownerActionToken: grantToken
+        });
       }
       setOwnerActionCookie(reply, grantToken);
       return reply.send({ verified: true, scope: request.body.scope, expiresInSeconds: OWNER_ACTION_GRANT_TTL_SECONDS });
