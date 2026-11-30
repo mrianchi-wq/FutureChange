@@ -100,7 +100,7 @@ test("Owner action grant is bound to its scope and consumed once", async () => {
     if (sql.includes("FROM auth_sessions s")) {
       return { rows: [{ id: "owner-1", email: "owner@example.com", display_name: "Owner", role: "master_owner" }], rowCount: 1 };
     }
-    if (sql.includes("SELECT id FROM auth_sessions")) return { rows: [{ id: "session-1" }], rowCount: 1 };
+    if (sql.includes("SELECT s.id FROM auth_sessions s")) return { rows: [{ id: "session-1" }], rowCount: 1 };
     if (sql.includes("UPDATE owner_action_grants")) {
       grantParams.push(params ?? []);
       if (consumed) return { rows: [], rowCount: 0 };
@@ -130,7 +130,7 @@ test("Owner action grant cannot be consumed for a different scope", async () => 
     if (sql.includes("FROM auth_sessions s")) {
       return { rows: [{ id: "owner-1", email: "owner@example.com", display_name: "Owner", role: "master_owner" }], rowCount: 1 };
     }
-    if (sql.includes("SELECT id FROM auth_sessions")) return { rows: [{ id: "session-1" }], rowCount: 1 };
+    if (sql.includes("SELECT s.id FROM auth_sessions s")) return { rows: [{ id: "session-1" }], rowCount: 1 };
     if (sql.includes("UPDATE owner_action_grants")) return { rows: [], rowCount: 0 };
     return { rows: [], rowCount: 1 };
   };
@@ -317,7 +317,7 @@ test("Owner action grant is rejected when the underlying login session is revoke
   };
   const clientQuery = async (sql: string) => {
     statements.push(sql);
-    if (sql.includes("SELECT id FROM auth_sessions")) {
+    if (sql.includes("SELECT s.id FROM auth_sessions s")) {
       return { rows: [], rowCount: 0 };
     }
     return { rows: [], rowCount: 1 };
@@ -384,7 +384,7 @@ test("Master Owner PIN change requires a scoped PIN grant and password reauthent
   };
   const clientQuery = async (sql: string, params?: unknown[]) => {
     writes.push({ sql, params });
-    if (sql.includes("SELECT id FROM auth_sessions")) {
+    if (sql.includes("SELECT s.id FROM auth_sessions s")) {
       return { rows: [{ id: "session-1" }], rowCount: 1 };
     }
     if (sql.includes("UPDATE owner_action_grants")) {
@@ -461,7 +461,7 @@ test("Owner session revocation cannot proceed without a fresh security grant", a
     return { rows: [], rowCount: 1 };
   };
   const clientQuery = async (sql: string) => {
-    if (sql.includes("SELECT id FROM auth_sessions")) return { rows: [{ id: "session-1" }], rowCount: 1 };
+    if (sql.includes("SELECT s.id FROM auth_sessions s")) return { rows: [{ id: "session-1" }], rowCount: 1 };
     if (sql.includes("UPDATE owner_action_grants")) return { rows: [], rowCount: 0 };
     if (sql.includes("SELECT token_hash FROM auth_sessions")) {
       throw new Error("session revocation must not run without a grant");
@@ -597,7 +597,7 @@ test("Master Owner password change consumes a PIN grant and revokes previous ses
   };
   const clientQuery = async (sql: string, params?: unknown[]) => {
     writes.push({ sql, params });
-    if (sql.includes("SELECT id FROM auth_sessions")) return { rows: [{ id: "session-1" }], rowCount: 1 };
+    if (sql.includes("SELECT s.id FROM auth_sessions s")) return { rows: [{ id: "session-1" }], rowCount: 1 };
     if (sql.includes("UPDATE owner_action_grants")) return { rows: [{ id: "grant-1" }], rowCount: 1 };
     if (sql.includes("UPDATE user_credentials")) return { rows: [{ user_id: ownerId }], rowCount: 1 };
     return { rows: [], rowCount: 1 };
@@ -651,7 +651,7 @@ test("Owner recovery-code regeneration consumes a PIN grant and stores only dige
   };
   const clientQuery = async (sql: string, params?: unknown[]) => {
     writes.push({ sql, params });
-    if (sql.includes("SELECT id FROM auth_sessions")) return { rows: [{ id: "session-1" }], rowCount: 1 };
+    if (sql.includes("SELECT s.id FROM auth_sessions s")) return { rows: [{ id: "session-1" }], rowCount: 1 };
     if (sql.includes("UPDATE owner_action_grants")) return { rows: [{ id: "grant-1" }], rowCount: 1 };
     if (sql.includes("INSERT INTO owner_password_recovery_codes")) storedHashes.push(String(params?.[1]));
     return { rows: [], rowCount: 1 };
