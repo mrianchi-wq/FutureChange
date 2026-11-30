@@ -86,6 +86,7 @@ export default function App() {
   const [lostIdentityNewValue, setLostIdentityNewValue] = useState("");
   const [lostIdentityOtp, setLostIdentityOtp] = useState("");
   const [lostIdentityPending, setLostIdentityPending] = useState(false);
+  const [workspaceTab, setWorkspaceTab] = useState<"career"|"jobs"|"notifications"|"referrals"|"recruitment"|"sharing"|"sources">("career");
 
 
 
@@ -672,23 +673,37 @@ export default function App() {
                 <button type="submit" disabled={busy}>{busy ? "Securing…" : "Create Master Owner PIN"}</button>
               </form>
             )}
-            <ResumeBuilder />
-            <PortfolioBuilder />
-            <JobSourceAdmin />
-            <ApplicantAutomation />
-            <NotificationInbox />
-            <ReferralPanel />
-            <RecruitmentWorkspace />
+            <div className="workspace-tabs" role="tablist" aria-label="Owner workspace sections">
+              <button type="button" role="tab" aria-selected={workspaceTab==="career"} className={workspaceTab==="career"?"active":""} onClick={()=>setWorkspaceTab("career")}>CV &amp; Portfolio</button>
+              <button type="button" role="tab" aria-selected={workspaceTab==="jobs"} className={workspaceTab==="jobs"?"active":""} onClick={()=>setWorkspaceTab("jobs")}>Jobs &amp; Automation</button>
+              <button type="button" role="tab" aria-selected={workspaceTab==="notifications"} className={workspaceTab==="notifications"?"active":""} onClick={()=>setWorkspaceTab("notifications")}>Notifications</button>
+              <button type="button" role="tab" aria-selected={workspaceTab==="referrals"} className={workspaceTab==="referrals"?"active":""} onClick={()=>setWorkspaceTab("referrals")}>Referrals</button>
+              <button type="button" role="tab" aria-selected={workspaceTab==="recruitment"} className={workspaceTab==="recruitment"?"active":""} onClick={()=>setWorkspaceTab("recruitment")}>Recruitment</button>
+              <button type="button" role="tab" aria-selected={workspaceTab==="sources"} className={workspaceTab==="sources"?"active":""} onClick={()=>setWorkspaceTab("sources")}>Job Sources</button>
+            </div>
+            {workspaceTab==="career" && <><ResumeBuilder /><PortfolioBuilder /></>}
+            {workspaceTab==="jobs" && <ApplicantAutomation />}
+            {workspaceTab==="notifications" && <NotificationInbox />}
+            {workspaceTab==="referrals" && <ReferralPanel />}
+            {workspaceTab==="recruitment" && <RecruitmentWorkspace />}
+            {workspaceTab==="sources" && <JobSourceAdmin />}
             <button type="button" className="secondary" onClick={signOut} disabled={busy}>Sign out</button>
           </div> : <div className="applicant-session">
             <p className="session-note">Signed in as {owner.email}</p>
-            <ResumeBuilder />
-            <PortfolioBuilder />
-            <ApplicantAutomation />
-            <NotificationInbox />
-            <ReferralPanel />
-            <RecruitmentWorkspace />
-            <ApplicantDataSharing />
+            <div className="workspace-tabs" role="tablist" aria-label="Applicant workspace sections">
+              <button type="button" role="tab" aria-selected={workspaceTab==="career"} className={workspaceTab==="career"?"active":""} onClick={()=>setWorkspaceTab("career")}>CV &amp; Portfolio</button>
+              <button type="button" role="tab" aria-selected={workspaceTab==="jobs"} className={workspaceTab==="jobs"?"active":""} onClick={()=>setWorkspaceTab("jobs")}>Jobs &amp; Applications</button>
+              <button type="button" role="tab" aria-selected={workspaceTab==="notifications"} className={workspaceTab==="notifications"?"active":""} onClick={()=>setWorkspaceTab("notifications")}>Notifications</button>
+              <button type="button" role="tab" aria-selected={workspaceTab==="referrals"} className={workspaceTab==="referrals"?"active":""} onClick={()=>setWorkspaceTab("referrals")}>Referrals</button>
+              <button type="button" role="tab" aria-selected={workspaceTab==="recruitment"} className={workspaceTab==="recruitment"?"active":""} onClick={()=>setWorkspaceTab("recruitment")}>Recruitment</button>
+              <button type="button" role="tab" aria-selected={workspaceTab==="sharing"} className={workspaceTab==="sharing"?"active":""} onClick={()=>setWorkspaceTab("sharing")}>Data Sharing</button>
+            </div>
+            {workspaceTab==="career" && <><ResumeBuilder /><PortfolioBuilder /></>}
+            {workspaceTab==="jobs" && <ApplicantAutomation />}
+            {workspaceTab==="notifications" && <NotificationInbox />}
+            {workspaceTab==="referrals" && <ReferralPanel />}
+            {workspaceTab==="recruitment" && <RecruitmentWorkspace />}
+            {workspaceTab==="sharing" && <ApplicantDataSharing />}
             <button type="button" className="secondary" onClick={signOut} disabled={busy}>Sign out</button>
           </div>
         )}
