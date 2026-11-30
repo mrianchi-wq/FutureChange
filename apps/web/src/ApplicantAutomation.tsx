@@ -101,6 +101,11 @@ export default function ApplicantAutomation() {
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("Configure your job preferences before enabling automatic applications.");
+  const [manualJobTitle,setManualJobTitle]=useState("");
+  const [manualEmployer,setManualEmployer]=useState("");
+  const [manualLocation,setManualLocation]=useState("");
+  const [manualUrl,setManualUrl]=useState("");
+  const [manualStatuses,setManualStatuses]=useState<Record<string,string>>({});
 
   const refresh = useCallback(async () => {
     const [permissionResult, applicationResult, sourcesResult] = await Promise.all([
@@ -127,6 +132,28 @@ export default function ApplicantAutomation() {
   useEffect(() => {
     refresh().catch(error => setMessage(error instanceof Error ? error.message : "Could not load permissions."));
   }, [refresh]);
+
+  async function recordManualApplication(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy(true);
+    try {
+      const {response,data}=await request("/job-applications/manual","POST",{jobTitle:manualJobTitle,employerName:manualEmployer,jobLocation:manualLocation,jobUrl:manualUrl||undefined});
+      if(!response.ok) throw new Error(data?.error??"Could not record this application.");
+      setManualJobTitle("");setManualEmployer("");setManualLocation("");setManualUrl("");
+      await refresh();setMessage("Application recorded as manually submitted. This does not mean FutureChange submitted it.");
+    } catch(error) {setMessage(error instanceof Error?error.message:"Could not record application.");}
+    finally {setBusy(false);}
+  }
+
+  async function updateManualStatus(applicationId:string) {
+    const status=manualStatuses[applicationId];if(!status)return;
+    setBusy(true);
+    try {
+      const {response,data}=await request("/job-applications/"+applicationId+"/status","POST",{status});
+      if(!response.ok) throw new Error(data?.error??"Could not update application status.");
+      await refresh();setMessage("Your reported application status was saved and an in-app notification was created.");
+    } catch(error) {setMessage(error instanceof Error?error.message:"Could not update status.");}
+    finally {setBusy(false);}
+  }
 
   async function grantPermission(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -253,8 +280,18 @@ export default function ApplicantAutomation() {
             <p>{application.employer_name || "Employer not listed"} · {application.job_location || "Location not listed"}</p>
             <small>Updated {new Date(application.updated_at).toLocaleString()} · {application.submission_mode === "advance_permission" ? "AI advance permission" : "Manual"}</small>
             {application.job_url && <a href={application.job_url} target="_blank" rel="noreferrer">View job posting</a>}
+            {application.submission_mode === "manual" && <div className="resume-actions"><select aria-label={"Update status for "+application.job_title} value={manualStatuses[application.id]??""} onChange={e=>setManualStatuses(current=>({...current,[application.id]:e.target.value}))}><option value="">Update your reported status…</option><option value="received">Application received</option><option value="under_review">Under review</option><option value="interview_requested">Interview requested</option><option value="assessment_requested">Assessment requested</option><option value="selected">Selected</option><option value="rejected">Rejected</option><option value="withdrawn">Withdrawn</option></select><button type="button" className="secondary" disabled={busy||!manualStatuses[application.id]} onClick={()=>updateManualStatus(application.id)}>Save status</button></div>}
           </article>
         ))}
+        <form className="automation-form" onSubmit={recordManualApplication}>
+          <h4>Track an application you submitted yourself</h4>
+          <p className="muted">Record an application after you submit it on the employer's website. This tracker does not submit applications for you.</p>
+          <label>Job title</label><input value={manualJobTitle} onChange={e=>setManualJobTitle(e.target.value)} maxLength={240} required />
+          <label>Employer</label><input value={manualEmployer} onChange={e=>setManualEmployer(e.target.value)} maxLength={200} />
+          <label>Location</label><input value={manualLocation} onChange={e=>setManualLocation(e.target.value)} maxLength={240} />
+          <label>Job posting URL (optional)</label><input type="url" value={manualUrl} onChange={e=>setManualUrl(e.target.value)} placeholder="https://…" />
+          <button type="submit" disabled={busy||manualJobTitle.trim().length<2}>Record submitted application</button>
+        </form>
       </div>
 
       <div className="permission-history">
