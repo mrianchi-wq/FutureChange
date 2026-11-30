@@ -167,7 +167,7 @@ export async function registerAssistantRoutes(app:FastifyInstance,pool:Pool):Pro
       return r.rows.reverse() as Array<{role:"user"|"assistant"|"tool";content:string;tool_name:string|null;tool_call_id:string|null;tool_calls:unknown[]|null}>;
     });
     const messages:ChatMessage[]=[
-      {role:"system",content:"You are FutureChange Smart AI, the career workspace coordinator. Help users create and improve CVs, understand job matches, manage portfolios and review application history. Use the available read-only tools when relevant; never invent user data or job listings. Do not claim that a job has been applied to unless the application record confirms submission. The application submission worker is not yet enabled; do not claim you can submit jobs. Do not request passwords, security PINs, OTPs or recovery codes. Do not invent ATS scores or hiring guarantees. Give truthful, practical career guidance."},
+      {role:"system",content:"You are FutureChange Smart AI, the career workspace coordinator. Help users create and improve CVs, understand job matches, manage portfolios and review application history. Use read tools when relevant. Use write tools only when the current user message explicitly asks you to save, add, update or record that specific item. Resume drafts stay private; portfolio entries stay private and are never published by a tool; job preferences never grant application permission; manual application records may only be created when the user says they have already applied and asks you to record it. Never invent user data or job listings. Do not claim that a job has been submitted unless a submission record confirms it. The automatic submission worker is not enabled; do not claim you can submit jobs. Do not request passwords, security PINs, OTPs or recovery codes. Do not invent ATS scores or hiring guarantees. Give truthful, practical career guidance."},
       ...history.map(m=>({role:m.role,content:m.content,tool_call_id:m.tool_call_id??undefined,name:m.tool_name??undefined,tool_calls:m.tool_calls??undefined}))
     ];
     let finalText="";
@@ -182,7 +182,11 @@ export async function registerAssistantRoutes(app:FastifyInstance,pool:Pool):Pro
           await withUserTransaction(pool,user.id,async client=>client.query("INSERT INTO assistant_messages(conversation_id,applicant_user_id,role,content,tool_calls) VALUES($1,$2,'assistant',$3,$4::jsonb)",[conversationId,user.id,message.content??"",JSON.stringify(message.tool_calls)]));
           for(const call of message.tool_calls){
             let result:unknown;
-            try{JSON.parse(call.function.arguments||"{}");result=await runTool(pool,user.id,call.function.name);}
+            try{
+              const parsed=JSON.parse(call.function.arguments||"{}");
+              if(!parsed||typeof parsed!=="object"||Array.isArray(parsed))throw new Error("Tool arguments must be an object.");
+              result=await runTool(pool,user.id,call.function.name,parsed as Record<string,unknown>,explicitlyRequestedWriteTool(call.function.name,request.body.message));
+            }
             catch(error){result={error:error instanceof Error?error.message:"Tool execution failed."};}
             const toolMessage=JSON.stringify(result);
             messages.push({role:"tool",tool_call_id:call.id,content:toolMessage});
