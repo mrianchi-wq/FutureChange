@@ -917,3 +917,48 @@ test("mobile login creates an opaque access token and stores only token digests"
     await app.close();
   }
 });
+
+
+test("mobile owner action grant is bound to the active bearer token and consumed once", async () => {
+  const calls: Array<{ sql: string; params?: unknown[] }> = [];
+  let consumed = false;
+  const owner = {
+    id: "00000000-0000-4000-8000-000000000011",
+    email: "mobile-owner@example.com",
+    display_name: "Mobile Owner",
+    role: "master_owner"
+  };
+  const poolQuery = async (sql: string, params?: unknown[]) => {
+    calls.push({ sql, params });
+    if (sql.includes("FROM mobile_access_tokens a")) return { rows: [owner], rowCount: 1 };
+    return { rows: [], rowCount: 1 };
+  };
+  const clientQuery = async (sql: string, params?: unknown[]) => {
+    calls.push({ sql, params });
+    if (sql.includes("SELECT s.id FROM auth_sessions s")) return { rows: [{ id: "session-mobile-1" }], rowCount: 1 };
+    if (sql.includes("UPDATE owner_action_grants")) {
+      if (consumed) return { rows: [], rowCount: 0 };
+      consumed = true;
+      return { rows: [{ id: "grant-mobile-1" }], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 1 };
+  };
+  const poolStub = {
+    query: poolQuery,
+    connect: async () => ({ query: clientQuery, release: () => undefined })
+  } as unknown as Pool;
+  const request = {
+    headers: {
+      authorization: "Bearer mobile-access-token",
+      "x-owner-action-token": "mobile-one-time-grant"
+    }
+  } as unknown as import("fastify").FastifyRequest;
+  const reply = { header: () => undefined } as unknown as import("fastify").FastifyReply;
+
+  assert.equal(await consumeOwnerActionGrant(poolStub, request, reply, "owner.security.manage"), true);
+  assert.equal(await consumeOwnerActionGrant(poolStub, request, reply, "owner.security.manage"), false);
+  const consume = calls.find(({ sql }) => sql.includes("UPDATE owner_action_grants"));
+  assert.ok(consume);
+  assert.equal(consume?.params?.[1], createHash("sha256").update("mobile-access-token").digest("hex"));
+  assert.equal(consume?.params?.[2], createHash("sha256").update("mobile-one-time-grant").digest("hex"));
+});
