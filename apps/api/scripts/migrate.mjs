@@ -26,7 +26,7 @@ try {
     const checksum = createHash("sha256").update(sql).digest("hex");
     const exists = await client.query("SELECT checksum FROM schema_migrations WHERE version=$1", [file]);
     if (exists.rowCount) {
-      if (exists.rows[0].checksum !== checksum) throw new Error("Applied migration was modified: " + file + ". Create a new additive migration instead.");
+      if (exists.rows[0].checksum !== checksum) throw new Error("Applied migration has no matching checksum or was modified: " + file + ". Create a new additive migration instead.");
       continue;
     }
     console.log("Applying " + file);
