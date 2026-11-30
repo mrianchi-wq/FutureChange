@@ -78,6 +78,19 @@ export async function registerRecruitmentRoutes(app:FastifyInstance,pool:Pool):P
     return reply.code(201).send({candidate});
   });
 
+  app.get<{Params:{workspaceId:string}}>("/recruitment/workspaces/:workspaceId/applications",{
+    schema:{params:{type:"object",required:["workspaceId"],properties:{workspaceId:{type:"string",format:"uuid"}}}}
+  },async(request,reply)=>{
+    const user=await loadSession(pool,request);if(!user)return reply.code(401).send({error:"Authentication required."});
+    const applications=await withUserTransaction(pool,user.id,async client=>{
+      const member=await access(client,request.params.workspaceId,user.id);if(!member)return null;
+      const result=await client.query("SELECT a.id,a.status,a.assigned_to_user_id,a.created_at,a.updated_at,c.id AS candidate_id,c.full_name AS candidate_name,c.email AS candidate_email,j.id AS requisition_id,j.title AS job_title FROM agency_candidate_applications a JOIN agency_candidates c ON c.id=a.candidate_id AND c.workspace_id=a.workspace_id JOIN organization_job_requisitions j ON j.id=a.requisition_id AND j.workspace_id=a.workspace_id WHERE a.workspace_id=$1 ORDER BY a.updated_at DESC LIMIT 500",[member.id]);
+      return result.rows;
+    });
+    if(!applications)return reply.code(404).send({error:"Recruitment workspace not found."});
+    return reply.send({applications});
+  });
+
   app.post<{Params:{workspaceId:string};Body:{requisitionId:string;candidateId:string;assignedToUserId?:string}}>("/recruitment/workspaces/:workspaceId/applications",{
     schema:{params:{type:"object",required:["workspaceId"],properties:{workspaceId:{type:"string",format:"uuid"}}},body:{type:"object",additionalProperties:false,required:["requisitionId","candidateId"],properties:{requisitionId:{type:"string",format:"uuid"},candidateId:{type:"string",format:"uuid"},assignedToUserId:{type:"string",format:"uuid"}}}}
   },async(request,reply)=>{
