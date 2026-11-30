@@ -100,6 +100,24 @@ export async function registerResumeRoutes(app: FastifyInstance, pool: Pool): Pr
     });
     return reply.send({ versions });
   });
+  app.post<{ Params: { version: string } }>("/resume/versions/:version/restore", {
+    schema: { params: { type: "object", required: ["version"], properties: { version: { type: "string", pattern: "^[1-9][0-9]{0,8}$" } } } }
+  }, async (request, reply) => {
+    const user = await loadSession(pool, request);
+    if (!user) return reply.code(401).send({ error: "Authentication required." });
+    const restored = await withUserTransaction(pool, user.id, async client => {
+      const snapshot = await client.query("SELECT profile_id, profile_name, profile_data FROM applicant_resume_profile_versions WHERE applicant_user_id=$1 AND version=$2", [user.id, Number(request.params.version)]);
+      if (!snapshot.rowCount) return null;
+      const result = await client.query("UPDATE applicant_resume_profiles SET profile_name=$3, profile_data=$4::jsonb, version=version+1, updated_at=now() WHERE id=$1 AND applicant_user_id=$2 RETURNING id,profile_name,profile_data,version,created_at,updated_at", [snapshot.rows[0].profile_id,user.id,snapshot.rows[0].profile_name,JSON.stringify(snapshot.rows[0].profile_data)]);
+      if (!result.rowCount) return null;
+      const saved = result.rows[0];
+      await client.query("INSERT INTO applicant_resume_profile_versions(profile_id,applicant_user_id,version,profile_name,profile_data) VALUES($1,$2,$3,$4,$5::jsonb)", [saved.id,user.id,saved.version,saved.profile_name,JSON.stringify(saved.profile_data)]);
+      return saved;
+    });
+    if (!restored) return reply.code(404).send({ error: "That saved resume version was not found." });
+    return reply.send({ profile: restored, restored: true });
+  });
+
   app.put<{ Body: { profileName?: string; profileData?: unknown } }>("/resume/profile", {
     config: { rateLimit: { max: 20, timeWindow: "1 minute" } },
     schema: {
