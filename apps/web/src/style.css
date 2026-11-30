@@ -276,3 +276,6 @@ footer span,.application-card a { color:var(--fc-accent); }
 
 .referral-panel { margin-top:1.25rem; }
 .referral-code { display:inline-block; padding:.65rem 1rem; border-radius:.65rem; letter-spacing:.18em; font-weight:800; background:rgba(100,150,230,.16); }
+
+.recruitment-workspace { margin-top:1.25rem; }
+.recruitment-workspace h4 { margin-top:1.25rem; }
