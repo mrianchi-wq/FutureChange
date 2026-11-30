@@ -14,7 +14,7 @@ async function ensureCsrfToken(): Promise<string> {
   const data = await response.json().catch(() => null);
   if (!response.ok || typeof data?.token !== "string") throw new Error("Secure request initialization failed. Refresh and try again.");
   csrfToken = data.token;
-  return csrfToken;
+  return data.token as string;
 }
 
 async function apiRequest(path: string, body?: Record<string, string>) {
