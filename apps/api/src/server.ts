@@ -21,7 +21,7 @@ const pool = new Pool({
 
 const app = Fastify({
   logger: {
-    redact: ["req.headers.authorization", "req.headers.cookie"]
+    redact: ["req.headers.authorization", "req.headers.cookie", "req.headers.x-owner-action-token"]
   },
   bodyLimit: 16 * 1024
 });
