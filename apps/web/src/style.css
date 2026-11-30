@@ -257,3 +257,6 @@ footer span,.application-card a { color:var(--fc-accent); }
 .public-portfolio section { max-width: 900px; margin: auto; display: grid; gap: 1rem; }
 .public-portfolio article { padding: 1.25rem; border: 1px solid rgba(255,255,255,.16); border-radius: 1rem; background: rgba(255,255,255,.05); }
 .public-portfolio footer { max-width: 900px; margin: 2rem auto; opacity: .65; }
+
+.notification-count { display:inline-flex; align-items:center; justify-content:center; min-width:1.4rem; height:1.4rem; margin-left:.4rem; padding:0 .35rem; border-radius:999px; background:#d7e8ff; color:#10264a; font-size:.8rem; }
+.notification-inbox { margin-top:1.25rem; }
