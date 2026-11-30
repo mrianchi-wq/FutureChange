@@ -223,3 +223,12 @@ footer span,.application-card a { color:var(--fc-accent); }
 @media(prefers-reduced-motion:reduce) {
   *,*::before,*::after { scroll-behavior:auto!important; transition:none!important; animation:none!important; }
 }
+
+/* Visible keyboard focus for accessible theme and workspace controls */
+:where(button,a,input,select,textarea,[tabindex]):focus-visible {
+  outline:3px solid var(--fc-accent);
+  outline-offset:3px;
+}
+:root[data-mode="dark"] :where(button,a,input,select,textarea,[tabindex]):focus-visible {
+  outline-color:color-mix(in srgb,var(--fc-accent) 78%,white);
+}
