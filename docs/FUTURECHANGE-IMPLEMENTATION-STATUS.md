@@ -22,7 +22,7 @@ This document describes the current feature branch. It does not imply production
 - Source terms must be reviewed and explicitly approved before ingestion.
 - Ingestion requests use fixed provider hosts, not arbitrary URLs.
 - Imported vacancies are normalized into the existing trusted job catalogue.
-- Applicant job preferences can select only reviewed approved sources.
+- Applicant job preferences are stored separately from automation consent, so job discovery does not require permission to submit applications. Only reviewed approved sources can be selected.
 - Existing deterministic job matching returns match scores and explanations.
 
 ### Notifications
