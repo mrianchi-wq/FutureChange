@@ -4,10 +4,12 @@ on:
   push:
     branches:
       - stage-2-security-foundation
+      - stage-2.1-security-hardening
   pull_request:
     branches:
       - main
       - stage-2-security-foundation
+      - stage-2.1-security-hardening
 
 permissions:
   contents: read
