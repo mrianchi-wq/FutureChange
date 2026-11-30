@@ -44,7 +44,7 @@ Node.js 22+, npm 10+, Java 17 and Android SDK for Android builds. Docker is opti
 
 1. Copy `.env.example` to `.env` and review every value.
 2. Install dependencies: `npm install`.
-3. Configure `DATABASE_URL` for the API and apply migrations 001–016 to a development database.
+3. Configure `DATABASE_URL` for the API and apply migrations 001–017 to a development database.
 4. Run web and API in development: `npm run dev`.
 5. Build the web app: `npm run build --workspace @futurechange/web`.
 6. Generate/sync the Android wrapper: `npm run android:prepare`, then `npm run android:sync`.
