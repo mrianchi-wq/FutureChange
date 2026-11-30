@@ -38,7 +38,7 @@ See [Implementation Status](docs/FUTURECHANGE-IMPLEMENTATION-STATUS.md), [Roadma
 
 ## Prerequisites
 
-Node.js 22+, npm 10+, Java 17 and Android SDK for Android builds. Docker is optional for local PostgreSQL.
+Node.js 22+, npm 10+, Java 21 and Android SDK for Android builds. Docker is optional for local PostgreSQL.
 
 ## Local setup
 
