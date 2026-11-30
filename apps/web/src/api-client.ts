@@ -79,7 +79,7 @@ async function nativeFetch(path: string, init: RequestInit = {}): Promise<Respon
   }
   const url = nativeApiUrl(path);
   if (path === "/auth/login") {
-    const login = await fetch(nativeApiUrl("/auth/mobile/login"), init);
+    const login = await fetch(nativeApiUrl("/auth/mobile/login"), { ...init, credentials: "omit" });
     if (!login.ok) return login;
     const data = await login.json();
     await saveTokens(data);
