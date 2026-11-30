@@ -18,6 +18,7 @@ export async function withUserTransaction<T>(
 
   const client = await pool.connect();
   let transactionOpen = false;
+  let discardClient = false;
   try {
     await client.query("BEGIN");
     transactionOpen = true;
@@ -34,11 +35,13 @@ export async function withUserTransaction<T>(
       try {
         await client.query("ROLLBACK");
       } catch {
-        // Preserve the original operation error; the client is released below.
+        // A failed rollback can leave transaction state and local settings
+        // uncertain. Destroy this connection instead of returning it to the pool.
+        discardClient = true;
       }
     }
     throw error;
   } finally {
-    client.release();
+    client.release(discardClient ? new Error("Tenant transaction rollback failed; discard connection.") : undefined);
   }
 }
