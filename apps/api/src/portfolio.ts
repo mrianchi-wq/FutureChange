@@ -65,6 +65,23 @@ export async function registerPortfolioRoutes(app: FastifyInstance, pool: Pool):
     return reply.code(201).send({ item });
   });
 
+  app.patch<{ Params: { itemId: string }; Body: { title?: string; itemType?: string; description?: string; externalUrl?: string; clearExternalUrl?: boolean; displayOrder?: number } }>("/portfolio/items/:itemId", {
+    schema: {
+      params: { type: "object", required: ["itemId"], properties: { itemId: { type: "string", format: "uuid" } } },
+      body: { type: "object", additionalProperties: false, minProperties: 1, properties: { title: { type: "string", minLength: 1, maxLength: 180 }, itemType: { type: "string", enum: ["project","experience","certificate","education","link","achievement"] }, description: { type: "string", maxLength: 4000 }, externalUrl: { type: "string", maxLength: 2048 }, clearExternalUrl: { type: "boolean" }, displayOrder: { type: "integer", minimum: 0, maximum: 10000 } } }
+    }
+  }, async (request, reply) => {
+    const user = await loadSession(pool, request);
+    if (!user) return reply.code(401).send({ error: "Authentication required." });
+    if (request.body.externalUrl && !/^https?:\/\/[^\s]+$/i.test(request.body.externalUrl)) return reply.code(400).send({ error: "Portfolio links must use a valid HTTP or HTTPS URL." });
+    const result = await withUserTransaction(pool, user.id, async client => client.query(
+      "UPDATE applicant_portfolio_items SET title=COALESCE($3,title),item_type=COALESCE($4,item_type),description=COALESCE($5,description),external_url=CASE WHEN $6 THEN NULL WHEN $7 IS NOT NULL THEN $7 ELSE external_url END,display_order=COALESCE($8,display_order),updated_at=now() WHERE id=$1 AND applicant_user_id=$2 RETURNING id,title,item_type,description,external_url,display_order,updated_at",
+      [request.params.itemId,user.id,request.body.title?clean(request.body.title,180):null,request.body.itemType??null,request.body.description===undefined?null:clean(request.body.description,4000),request.body.clearExternalUrl??false,request.body.externalUrl||null,request.body.displayOrder??null]
+    ));
+    if (!result.rowCount) return reply.code(404).send({ error: "Portfolio item not found." });
+    return reply.send({ item: result.rows[0] });
+  });
+
   app.delete<{ Params: { itemId: string } }>("/portfolio/items/:itemId", {
     schema: { params: { type: "object", required: ["itemId"], properties: { itemId: { type: "string", format: "uuid" } } } }
   }, async (request, reply) => {
