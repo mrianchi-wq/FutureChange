@@ -11,6 +11,10 @@ on:
       - "package.json"
       - ".github/workflows/android-preview.yml"
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
