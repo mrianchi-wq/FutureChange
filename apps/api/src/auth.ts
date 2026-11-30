@@ -563,10 +563,16 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
         return reply.code(401).send({ verified: false, error: "Security PIN is incorrect." });
       }
 
-      await pool.query(
-        "UPDATE owner_security_credentials SET failed_attempts = 0, locked_until = NULL, updated_at = now() WHERE user_id = $1",
+      // A concurrent failed verification may have locked the PIN after the
+      // initial read but before Argon2 verification completed. Re-check the
+      // lock atomically before issuing any privileged authorization grant.
+      const unlocked = await pool.query(
+        "UPDATE owner_security_credentials SET failed_attempts = 0, locked_until = NULL, updated_at = now() WHERE user_id = $1 AND (locked_until IS NULL OR locked_until <= now()) RETURNING user_id",
         [owner.id]
       );
+      if (!unlocked.rowCount) {
+        return reply.code(429).send({ error: "PIN verification is temporarily locked. Try again later." });
+      }
       const sessionToken = cookieValue(request, SESSION_COOKIE);
       if (!sessionToken) return reply.code(401).send({ error: "Authentication required." });
       const grantToken = randomBytes(32).toString("base64url");
