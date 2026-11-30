@@ -8,7 +8,7 @@ const USER_ID="00000000-0000-4000-8000-000000000001";
 function fixture(authenticated=true){
  const statements:Array<{sql:string;params?:unknown[]}>=[];
  const pool={query:async(sql:string,params?:unknown[])=>{statements.push({sql,params});if(sql.includes("FROM auth_sessions s"))return authenticated?{rows:[{id:USER_ID,email:"person@example.com",display_name:"Person",role:null}],rowCount:1}:{rows:[],rowCount:0};return{rows:[],rowCount:1};},
- connect:async()=>({query:async(sql:string,params?:unknown[])=>{statements.push({sql,params});if(sql.includes("SELECT EXISTS"))return{rows:[{active_subscriber:false}],rowCount:1};return{rows:[],rowCount:1};},release:()=>undefined})} as unknown as Pool;
+ connect:async()=>({query:async(sql:string,params?:unknown[])=>{statements.push({sql,params});if(sql.includes("SELECT EXISTS"))return{rows:[{active_subscriber:false}],rowCount:1};if(sql.includes("SELECT c.applicant_user_id"))return{rows:[],rowCount:0};if(sql.includes("SELECT id FROM verified_subscription_purchases"))return{rows:[],rowCount:0};if(sql.includes("SELECT referrer_user_id FROM referral_attributions"))return{rows:[],rowCount:0};return{rows:[],rowCount:1};},release:()=>undefined})} as unknown as Pool;
  return{pool,statements};
 }
 async function createApp(pool:Pool){const app=Fastify({logger:false});await registerReferralRoutes(app,pool);return app;}
