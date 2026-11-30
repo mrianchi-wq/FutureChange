@@ -4,7 +4,6 @@ const config: CapacitorConfig = {
   appId: "com.futurechange.app",
   appName: "FutureChange",
   webDir: "apps/web/dist",
-  bundledWebRuntime: false,
   android: { allowMixedContent: false },
   server: { androidScheme: "https" }
 };
