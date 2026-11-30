@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import ApplicantAutomation from "./ApplicantAutomation";
+import ResumeBuilder from "./ResumeBuilder";
 import ThemeSettings from "./ThemeSettings";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
@@ -662,10 +663,12 @@ export default function App() {
                 <button type="submit" disabled={busy}>{busy ? "Securing…" : "Create Master Owner PIN"}</button>
               </form>
             )}
+            <ResumeBuilder />
             <ApplicantAutomation />
             <button type="button" className="secondary" onClick={signOut} disabled={busy}>Sign out</button>
           </div> : <div className="applicant-session">
             <p className="session-note">Signed in as {owner.email}</p>
+            <ResumeBuilder />
             <ApplicantAutomation />
             <button type="button" className="secondary" onClick={signOut} disabled={busy}>Sign out</button>
           </div>
