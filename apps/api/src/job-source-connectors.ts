@@ -45,18 +45,19 @@ export async function registerJobSourceRoutes(app: FastifyInstance, pool: Pool):
     schema:{body:{type:"object",additionalProperties:false,required:["sourceKey","displayName","provider","boardIdentifier","termsUrl"],properties:{sourceKey:{type:"string",pattern:"^[a-z0-9][a-z0-9._-]{1,79}$"},displayName:{type:"string",minLength:1,maxLength:160},provider:{type:"string",enum:["greenhouse","lever"]},boardIdentifier:{type:"string",pattern:"^[A-Za-z0-9_-]{2,100}$"},termsUrl:{type:"string",pattern:"^https://",maxLength:2048}}}}
   }, async (request,reply) => {
     const user=await owner(request,reply,true); if(!user)return;
+    const client = await pool.connect();
     try {
-      await pool.query("BEGIN");
-      await pool.query("INSERT INTO job_source_registry(source_key,display_name,source_type,status) VALUES($1,$2,'employer_feed','pending')",[request.body.sourceKey,plain(request.body.displayName,160)]);
-      await pool.query("INSERT INTO job_source_connectors(source_key,provider,board_identifier,terms_url) VALUES($1,$2,$3,$4)",[request.body.sourceKey,request.body.provider,request.body.boardIdentifier,request.body.termsUrl]);
-      await pool.query("INSERT INTO audit_events(actor_user_id,action,target_type,target_id,outcome) VALUES($1,'job_source.created','job_source',$2,'success')",[user.id,request.body.sourceKey]);
-      await pool.query("COMMIT");
+      await client.query("BEGIN");
+      await client.query("INSERT INTO job_source_registry(source_key,display_name,source_type,status) VALUES($1,$2,'employer_feed','pending')",[request.body.sourceKey,plain(request.body.displayName,160)]);
+      await client.query("INSERT INTO job_source_connectors(source_key,provider,board_identifier,terms_url) VALUES($1,$2,$3,$4)",[request.body.sourceKey,request.body.provider,request.body.boardIdentifier,request.body.termsUrl]);
+      await client.query("INSERT INTO audit_events(actor_user_id,action,target_type,target_id,outcome) VALUES($1,'job_source.created','job_source',$2,'success')",[user.id,request.body.sourceKey]);
+      await client.query("COMMIT");
       return reply.code(201).send({created:true,sourceKey:request.body.sourceKey,status:"pending"});
     } catch(error) {
-      try{await pool.query("ROLLBACK");}catch{}
+      try{await client.query("ROLLBACK");}catch{}
       if((error as {code?:string}).code==="23505")return reply.code(409).send({error:"That source key already exists."});
       throw error;
-    }
+    } finally { client.release(); }
   });
 
   app.post<{Params:{sourceKey:string};Body:{confirmTermsReviewed:boolean}}>("/admin/job-sources/:sourceKey/approve", {
