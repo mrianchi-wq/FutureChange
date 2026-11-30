@@ -18,6 +18,7 @@ function fixture(authenticated = true) {
       query: async (sql:string,params?:unknown[]) => {
         statements.push({sql,params});
         if (sql.includes("INSERT INTO applicant_portfolios")) return {rows:[{id:"20000000-0000-4000-8000-000000000001",title:params?.[1],slug:params?.[2],visibility:params?.[4],status:params?.[5]}],rowCount:1};
+        if (sql.includes("UPDATE applicant_portfolio_items")) return {rows:[{id:params?.[0],title:params?.[2],item_type:params?.[3],description:params?.[4],external_url:params?.[6]}],rowCount:1};
         return {rows:[],rowCount:1};
       },
       release:()=>undefined
@@ -65,4 +66,23 @@ test("portfolio cannot be published while private",async()=>{
     assert.equal(r.statusCode,400);
     assert.equal(f.statements.some(x=>x.sql.includes("INSERT INTO applicant_portfolios")),false);
   }finally{await app.close();}
+});
+
+test("portfolio item updates are restricted to the authenticated applicant",async()=>{
+ const f=fixture(false);const app=await createApp(f.pool);
+ try{const r=await app.inject({method:"PATCH",url:"/portfolio/items/20000000-0000-4000-8000-000000000001",payload:{title:"Updated project"}});assert.equal(r.statusCode,401);}
+ finally{await app.close();}
+});
+
+test("portfolio item update binds ownership and validates external links",async()=>{
+ const f=fixture();const app=await createApp(f.pool);
+ try{
+  const bad=await app.inject({method:"PATCH",url:"/portfolio/items/20000000-0000-4000-8000-000000000001",headers:{cookie:"fc_session=valid-session"},payload:{externalUrl:"javascript:alert(1)"}});
+  assert.equal(bad.statusCode,400);
+  const good=await app.inject({method:"PATCH",url:"/portfolio/items/20000000-0000-4000-8000-000000000001",headers:{cookie:"fc_session=valid-session"},payload:{title:"Updated project",externalUrl:"https://example.com/work"}});
+  assert.equal(good.statusCode,200);
+  const update=f.statements.find(x=>x.sql.includes("UPDATE applicant_portfolio_items"));
+  assert.equal(update?.params?.[1],USER_ID);
+  assert.equal(update?.params?.[2],"Updated project");
+ }finally{await app.close();}
 });
