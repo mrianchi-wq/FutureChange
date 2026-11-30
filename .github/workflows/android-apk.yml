@@ -150,6 +150,8 @@ jobs:
           "$BUILD_TOOLS/zipalign" -p -f 4 "$UNSIGNED" "$RUNNER_TEMP/futurechange-aligned.apk"
           "$BUILD_TOOLS/apksigner" sign --ks "$RUNNER_TEMP/futurechange-release.keystore" --ks-key-alias "$ANDROID_KEY_ALIAS" --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD --out "$RUNNER_TEMP/FutureChange-release.apk" "$RUNNER_TEMP/futurechange-aligned.apk"
           "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$RUNNER_TEMP/FutureChange-release.apk"
+          "$BUILD_TOOLS/zipalign" -c -v 4 "$RUNNER_TEMP/FutureChange-release.apk"
+          "$BUILD_TOOLS/aapt" dump badging "$RUNNER_TEMP/FutureChange-release.apk" | grep -F "name='com.futurechange.app'"
           sha256sum "$RUNNER_TEMP/FutureChange-release.apk" | tee "$RUNNER_TEMP/FutureChange-release.apk.sha256"
           rm -f "$RUNNER_TEMP/futurechange-release.keystore"
       - name: Upload signed release APK and checksum
