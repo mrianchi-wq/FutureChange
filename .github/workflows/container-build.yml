@@ -64,6 +64,8 @@ jobs:
           done
           curl -fsS http://localhost:8080/health
           curl -fsS http://localhost:8080/ >/dev/null
+      - name: Verify row-level tenant isolation under runtime role
+        run: docker compose exec -T db psql -v ON_ERROR_STOP=1 -U futurechange -d futurechange -f /migrations/tests/rls_smoke.sql
       - name: Dump container logs on failure
         if: failure()
         run: |
