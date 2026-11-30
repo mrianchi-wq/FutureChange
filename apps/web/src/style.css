@@ -232,3 +232,18 @@ footer span,.application-card a { color:var(--fc-accent); }
 :root[data-mode="dark"] :where(button,a,input,select,textarea,[tabindex]):focus-visible {
   outline-color:color-mix(in srgb,var(--fc-accent) 78%,white);
 }
+
+
+/* Stage A: responsive CV and resume editor */
+.resume-builder { margin-top: 1.25rem; }
+.resume-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.9rem; }
+.resume-field { display: flex; flex-direction: column; gap: 0.4rem; margin: 0.65rem 0; font-weight: 600; }
+.resume-field input, .resume-field textarea { width: 100%; box-sizing: border-box; }
+.resume-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1rem; }
+@media print {
+  body * { visibility: hidden !important; }
+  .resume-builder, .resume-builder * { visibility: visible !important; }
+  .resume-builder { position: absolute; inset: 0; width: 100%; margin: 0; padding: 0; background: white !important; color: black !important; }
+  .resume-builder button, .resume-builder .status-note { display: none !important; }
+  .resume-builder input, .resume-builder textarea { border: 0 !important; color: black !important; resize: none; }
+}
