@@ -1,3 +1,4 @@
+# Multi-stage API image; native Argon2 dependencies are compiled in the builder.
 FROM node:22-alpine AS build
 WORKDIR /app
 RUN apk add --no-cache python3 make g++
