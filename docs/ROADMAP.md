@@ -14,6 +14,7 @@ This is the delivery roadmap for the existing FutureChange repository. It is not
 <badge color="warning">Not provisioned</badge>
 
 - AWS architecture is documented.
+- Full local Docker Compose stack, ordered checksum-tracked migrations, API/web containers and container smoke tests are implemented.
 - Production database, API/web hosting, domain, storage, secrets management, monitoring and backups still require owner-approved provisioning.
 
 ## Stage 2 — Identity, access, database and workspace isolation
@@ -86,7 +87,7 @@ This is the delivery roadmap for the existing FutureChange repository. It is not
 ## Stage 11 — Android application
 <badge>Debug APK pipeline implemented</badge>
 
-- PWA installability and Capacitor Android wrapper.
+- PWA installability and Capacitor 8 Android wrapper (Java 21, Android API 36).
 - Android debug APK is built by GitHub Actions.
 - A deployed HTTPS API URL is required for live sign-in/workspace operations.
 - Final application ID confirmation, signing keystore, release build and Play Store preparation remain pending.
@@ -94,7 +95,7 @@ This is the delivery roadmap for the existing FutureChange repository. It is not
 ## Stage 12 — Security, QA, recovery and launch readiness
 <badge color="warning">In progress</badge>
 
-- CI runs API tests, typecheck, web/API builds and ordered migration tests.
+- CI runs API tests, typecheck, web/API builds, ordered migration tests, container builds/smoke tests and a high/critical dependency audit gate (latest dependency audit reported zero vulnerabilities).
 - Production RLS, restricted DB runtime role, external provider verification, backup/restore drills, incident response, rate-limit tuning and penetration testing remain launch blockers.
 
 ## Stage 13 — International expansion
