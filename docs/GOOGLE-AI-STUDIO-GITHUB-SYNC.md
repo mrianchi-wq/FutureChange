@@ -5,10 +5,9 @@
 Keep the existing FutureChange Google AI Studio work and the GitHub source repository aligned without losing either environment's changes.
 
 **Repository:** `mrianchi-wq/FutureChange`  
-**Development branch:** `stage-2-security-foundation`  
-**Current documented baseline (2026-11-30):** `2e85c0040e1d0a080bc6978b7e27f54462e06f15`
+**Development branch:** `feature/stage-a-cv-resume-engine` (based on the Master Owner security branch). Check GitHub for its latest commit before syncing; `main` remains preserved.
 
-This guide is a safety procedure, not proof that an AI Studio connection already exists. The GitHub repository is not currently verified as linked to the user's AI Studio workspace.
+This guide is a safety procedure, not proof that an AI Studio connection already exists. Google AI Studio Build Mode supports connecting an app to an existing GitHub repository and pulling updates through its GitHub settings. The current FutureChange repo is not yet verified as linked to the user's existing AI Studio project. Before connecting, back up the current AI Studio project and compare its files; do not overwrite it blindly.
 
 ## Important rules
 
@@ -35,7 +34,7 @@ This guide is a safety procedure, not proof that an AI Studio connection already
 
 - Confirm the Google AI Studio GitHub integration is authorized for the exact repository `mrianchi-wq/FutureChange`.
 - Confirm repository access is granted to the Google AI Studio GitHub app/account.
-- Target the existing repository and the development branch `stage-2-security-foundation`.
+- Target the existing repository and the development branch `feature/stage-a-cv-resume-engine`.
 - Do not select `main` as the development target; it is intentionally preserved.
 
 ### C. Link or import cautiously
@@ -57,7 +56,7 @@ Google's current Build-mode documentation describes both importing an existing r
 
 ### E. Ongoing workflow
 
-1. Make and review code changes on `stage-2-security-foundation`.
+1. Make and review code changes on `feature/stage-a-cv-resume-engine`.
 2. Commit and push to GitHub.
 3. In AI Studio, use its GitHub panel to pull/sync the intended branch.
 4. Review changed files and conflicts before accepting.
@@ -65,6 +64,10 @@ Google's current Build-mode documentation describes both importing an existing r
 6. Keep `main` protected from unreviewed development changes.
 
 ## Current repository safeguards and limitations
+
+- The current feature branch contains CV/resume, portfolio, job discovery/matching, applicant tracking, notifications, Smart AI read tools and explicit-intent private draft/record actions, referral audit and B2B recruitment foundations. It is still a development branch, not a production release.
+- A Capacitor wrapper and Android debug-build workflow are present. The provisional package ID is `com.futurechange.app`; final signing and Play Store identity are not approved. The debug APK still needs a deployed HTTPS API URL for live sign-in and workspace operations.
+- Automatic job submission remains disabled. See `docs/JOB-APPLICATION-SUBMISSION-INTEGRATIONS.md` for the employer-issued ATS credentials and safety requirements.
 
 - The repository README states that the project is not production-ready.
 - PostgreSQL RLS and a restricted runtime database role are not yet configured.

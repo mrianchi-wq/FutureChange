@@ -5,6 +5,7 @@ import argon2 from "argon2";
 
 const SESSION_COOKIE = "fc_session";
 const OWNER_ACTION_COOKIE = "fc_owner_action";
+const cookieSameSite = () => process.env.NODE_ENV === "production" ? "None" : "Strict";
 const OWNER_ACTION_GRANT_TTL_SECONDS = 5 * 60;
 const OWNER_ACTION_SCOPES = [
   "owner.security.manage",
@@ -81,7 +82,7 @@ function setSessionCookie(reply: FastifyReply, token: string): void {
   const secure = process.env.NODE_ENV === "production" ? " Secure;" : "";
   reply.header(
     "Set-Cookie",
-    `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict;${secure} Max-Age=${SESSION_TTL_SECONDS}`
+    `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=${cookieSameSite()};${secure} Max-Age=${SESSION_TTL_SECONDS}`
   );
 }
 
@@ -89,7 +90,7 @@ function clearSessionCookie(reply: FastifyReply): void {
   const secure = process.env.NODE_ENV === "production" ? " Secure;" : "";
   reply.header(
     "Set-Cookie",
-    `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict;${secure} Max-Age=0`
+    `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=${cookieSameSite()};${secure} Max-Age=0`
   );
 }
 
@@ -97,7 +98,7 @@ function setOwnerActionCookie(reply: FastifyReply, token: string): void {
   const secure = process.env.NODE_ENV === "production" ? " Secure;" : "";
   reply.header(
     "Set-Cookie",
-    `${OWNER_ACTION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict;${secure} Max-Age=${OWNER_ACTION_GRANT_TTL_SECONDS}`
+    `${OWNER_ACTION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=${cookieSameSite()};${secure} Max-Age=${OWNER_ACTION_GRANT_TTL_SECONDS}`
   );
 }
 
@@ -105,7 +106,7 @@ function clearOwnerActionCookie(reply: FastifyReply): void {
   const secure = process.env.NODE_ENV === "production" ? " Secure;" : "";
   reply.header(
     "Set-Cookie",
-    `${OWNER_ACTION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict;${secure} Max-Age=0`
+    `${OWNER_ACTION_COOKIE}=; Path=/; HttpOnly; SameSite=${cookieSameSite()};${secure} Max-Age=0`
   );
 }
 

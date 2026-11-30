@@ -4,15 +4,68 @@ services:
     environment:
       POSTGRES_DB: futurechange
       POSTGRES_USER: futurechange
-      POSTGRES_PASSWORD: local_only_change_me
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local_only_change_me}
     ports:
       - "5432:5432"
     volumes:
       - futurechange_pgdata:/var/lib/postgresql/data
+      - ./database:/migrations:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U futurechange -d futurechange"]
       interval: 5s
       timeout: 5s
       retries: 10
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    command: ["node", "apps/api/scripts/migrate.mjs"]
+    env_file:
+      - .env
+    environment:
+      MIGRATION_DATABASE_URL: postgresql://futurechange:${POSTGRES_PASSWORD:-local_only_change_me}@db:5432/futurechange
+      APP_DATABASE_LOGIN_ROLE: ${APP_DATABASE_LOGIN_ROLE:-futurechange_app}
+      APP_DATABASE_LOGIN_PASSWORD: ${APP_DATABASE_LOGIN_PASSWORD:-local_only_change_me_app}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: development
+      API_PORT: 4000
+      APP_DATABASE_ROLE: futurechange_runtime
+      DATABASE_URL: postgresql://futurechange_app:${APP_DATABASE_LOGIN_PASSWORD:-local_only_change_me_app}@db:5432/futurechange
+      APP_ALLOWED_ORIGINS: ${APP_ALLOWED_ORIGINS:-http://localhost:8080,http://localhost:5173,http://127.0.0.1:5173,https://localhost,capacitor://localhost}
+    ports:
+      - "4000:4000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:4000}
+    ports:
+      - "8080:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+
 volumes:
   futurechange_pgdata:

@@ -1,8 +1,10 @@
 import type { FastifyInstance } from "fastify";
 import type { Pool } from "pg";
+import { randomUUID } from "node:crypto";
 import { loadSession } from "./auth.js";
 import { withUserTransaction } from "./tenant-context.js";
 import { rankVacancies, type JobMatchScope, type VacancyCandidate } from "./job-matching.js";
+import { createApplicantNotification } from "./notification-service.js";
 
 export const JOB_AGENT_CONSENT_VERSION = "advance-application-v1";
 
@@ -47,6 +49,49 @@ const scopeSchema = {
 } as const;
 
 export async function registerJobApplicationRoutes(app: FastifyInstance, pool: Pool): Promise<void> {
+  app.get("/job-preferences", async (request, reply) => {
+    const user = await loadSession(pool, request);
+    if (!user) return reply.code(401).send({ error: "Authentication required." });
+    const preferences = await withUserTransaction(pool, user.id, async client => {
+      const result = await client.query("SELECT scope,updated_at FROM applicant_job_preferences WHERE applicant_user_id=$1", [user.id]);
+      return result.rows[0] ?? null;
+    });
+    return reply.send({ preferences });
+  });
+
+  app.put<{ Body: { scope: AutomationScope } }>("/job-preferences", {
+    config: { rateLimit: { max: 20, timeWindow: "1 hour" } },
+    schema: { body: { type: "object", additionalProperties: false, required: ["scope"], properties: { scope: { ...scopeSchema, properties: { ...scopeSchema.properties, approvedSources: { type: "array", maxItems: 20, items: { type: "string", pattern: "^[a-z0-9][a-z0-9._-]{1,79}$" } } } } } } }
+  }, async (request, reply) => {
+    const user = await loadSession(pool, request);
+    if (!user) return reply.code(401).send({ error: "Authentication required." });
+    const scope = request.body.scope;
+    if (scope.minimumSalary !== undefined && !scope.salaryCurrency) return reply.code(400).send({ error: "A three-letter currency is required when a minimum salary is set." });
+    if (scope.approvedSources.length) {
+      const approved = await pool.query("SELECT source_key FROM job_source_registry WHERE status='approved' AND terms_reviewed_at IS NOT NULL AND source_key=ANY($1::text[])", [scope.approvedSources]);
+      const approvedKeys = new Set(approved.rows.map(row => row.source_key));
+      if (scope.approvedSources.some(key => !approvedKeys.has(key))) return reply.code(400).send({ error: "Select only job sources that have been approved by the Master Owner." });
+    }
+    const preferences = await withUserTransaction(pool, user.id, async client => {
+      const result = await client.query(
+        "INSERT INTO applicant_job_preferences(applicant_user_id,scope) VALUES($1,$2::jsonb) ON CONFLICT(applicant_user_id) DO UPDATE SET scope=EXCLUDED.scope,updated_at=now() RETURNING scope,updated_at",
+        [user.id, JSON.stringify(scope)]
+      );
+      return result.rows[0];
+    });
+    return reply.send({ preferences, saved: true });
+  });
+
+
+  app.get("/job-applications/sources", async (request, reply) => {
+    const user = await loadSession(pool, request);
+    if (!user) return reply.code(401).send({ error: "Authentication required." });
+    const result = await pool.query(
+      "SELECT source_key, display_name, source_type FROM job_source_registry WHERE status='approved' AND terms_reviewed_at IS NOT NULL ORDER BY display_name"
+    );
+    return reply.send({ sources: result.rows });
+  });
+
   app.get(
     "/job-applications/matches",
     { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } },
@@ -55,19 +100,14 @@ export async function registerJobApplicationRoutes(app: FastifyInstance, pool: P
       if (!user) return reply.code(401).send({ error: "Authentication required." });
 
       const result = await withUserTransaction(pool, user.id, async client => {
-        const permissionResult = await client.query(
-          `SELECT id, scope
-             FROM applicant_automation_permissions
-            WHERE applicant_user_id = $1 AND status = 'active'
-              AND (expires_at IS NULL OR expires_at > now())
-            ORDER BY granted_at DESC
-            LIMIT 1`,
+        const preferenceResult = await client.query(
+          "SELECT scope FROM applicant_job_preferences WHERE applicant_user_id=$1",
           [user.id]
         );
-        const permission = permissionResult.rows[0];
-        if (!permission) return { permission: null, matches: [] as unknown[] };
+        const preference = preferenceResult.rows[0];
+        if (!preference) return { preferences: null, matches: [] as unknown[] };
 
-        const scope = permission.scope as JobMatchScope;
+        const scope = preference.scope as JobMatchScope;
         const candidatesResult = await client.query(
           `SELECT v.id, v.source_key, v.title, v.employer_name, v.location,
                   v.work_mode, v.employment_type, v.description, v.keywords,
@@ -91,11 +131,11 @@ export async function registerJobApplicationRoutes(app: FastifyInstance, pool: P
             matchScore: match.score,
             matchReasons: match.reasons
           }));
-        return { permission, matches };
+        return { preferences: preference, matches };
       });
 
-      if (!result.permission) {
-        return reply.code(409).send({ error: "An active advance-application permission is required before matching can use your saved preferences." });
+      if (!result.preferences) {
+        return reply.code(409).send({ error: "Save your job search preferences before requesting matches." });
       }
       return reply.send({
         matches: result.matches,
@@ -175,6 +215,51 @@ export async function registerJobApplicationRoutes(app: FastifyInstance, pool: P
       return reply.send({ events });
     }
   );
+
+
+  app.post<{ Body: { jobTitle: string; employerName?: string; jobLocation?: string; jobUrl?: string } }>("/job-applications/manual", {
+    config: { rateLimit: { max: 20, timeWindow: "1 hour" } },
+    schema: { body: { type: "object", additionalProperties: false, required: ["jobTitle"], properties: { jobTitle: { type: "string", minLength: 2, maxLength: 240 }, employerName: { type: "string", maxLength: 200 }, jobLocation: { type: "string", maxLength: 240 }, jobUrl: { type: "string", pattern: "^https?://", maxLength: 2048 } } } }
+  }, async (request, reply) => {
+    const user = await loadSession(pool, request);
+    if (!user) return reply.code(401).send({ error: "Authentication required." });
+    const idempotencyKey = "manual:" + randomUUID();
+    const application = await withUserTransaction(pool, user.id, async client => {
+      const inserted = await client.query(
+        "INSERT INTO job_application_records(applicant_user_id,source_key,job_title,employer_name,job_location,job_url,status,submission_mode,idempotency_key,submitted_at,status_source) VALUES($1,'manual',$2,$3,$4,$5,'submitted','manual',$6,now(),'applicant_reported') RETURNING id,job_title,employer_name,job_location,job_url,status,submission_mode,submitted_at,updated_at",
+        [user.id,request.body.jobTitle.trim(),request.body.employerName?.trim()||null,request.body.jobLocation?.trim()||null,request.body.jobUrl||null,idempotencyKey]
+      );
+      const row = inserted.rows[0];
+      await client.query("INSERT INTO job_application_events(application_id,applicant_user_id,event_type,to_status,source_key,details) VALUES($1,$2,'manual_application_recorded','submitted','manual',$3::jsonb)",[row.id,user.id,JSON.stringify({reportedBy:"applicant"})]);
+      await createApplicantNotification(client,user.id,"application","Application added to your tracker",row.job_title+" was recorded as submitted based on your report.",{applicationId:row.id,status:"submitted"});
+      return row;
+    });
+    return reply.code(201).send({ application });
+  });
+
+  app.post<{ Params: { applicationId: string }; Body: { status: string; note?: string } }>("/job-applications/:applicationId/status", {
+    config: { rateLimit: { max: 30, timeWindow: "1 hour" } },
+    schema: {
+      params: { type: "object", required: ["applicationId"], properties: { applicationId: { type: "string", format: "uuid" } } },
+      body: { type: "object", additionalProperties: false, required: ["status"], properties: { status: { type: "string", enum: ["received","under_review","interview_requested","assessment_requested","selected","rejected","withdrawn"] }, note: { type: "string", maxLength: 2000 } } }
+    }
+  }, async (request, reply) => {
+    const user = await loadSession(pool, request);
+    if (!user) return reply.code(401).send({ error: "Authentication required." });
+    const result = await withUserTransaction(pool, user.id, async client => {
+      const updated = await client.query(
+        "UPDATE job_application_records SET status=$3,status_source='applicant_reported',submitted_at=COALESCE(submitted_at,now()),updated_at=now() WHERE id=$1 AND applicant_user_id=$2 AND submission_mode='manual' RETURNING id,job_title,status,updated_at",
+        [request.params.applicationId,user.id,request.body.status]
+      );
+      if (!updated.rowCount) return null;
+      const row = updated.rows[0];
+      await client.query("INSERT INTO job_application_events(application_id,applicant_user_id,event_type,to_status,source_key,details) VALUES($1,$2,'applicant_status_update',$3,'manual',$4::jsonb)",[row.id,user.id,request.body.status,JSON.stringify({reportedBy:"applicant",note:(request.body.note??"").trim()})]);
+      await createApplicantNotification(client,user.id,"application","Application status updated",row.job_title+" is now marked: "+request.body.status.replace(/_/g," ")+".",{applicationId:row.id,status:request.body.status});
+      return row;
+    });
+    if (!result) return reply.code(404).send({ error: "Manually tracked application not found for this account." });
+    return reply.send({ application: result, statusSource: "applicant_reported" });
+  });
 
   app.get("/job-applications/automation-permissions", async (request, reply) => {
     const user = await loadSession(pool, request);
@@ -323,6 +408,7 @@ export async function registerJobApplicationRoutes(app: FastifyInstance, pool: P
            VALUES ($1, 'job_agent.permission.paused', 'automation_permission', $2, 'success')`,
           [user.id, row.id]
         );
+        if (row) await createApplicantNotification(client,user.id,"automation","Application automation paused","No further applications can be submitted under this permission until you resume or grant a new permission.",{permissionId:row.id});
         return row;
       });
       if (!permission) return reply.code(404).send({ error: "Active permission not found for this account." });
@@ -353,6 +439,7 @@ export async function registerJobApplicationRoutes(app: FastifyInstance, pool: P
            VALUES ($1, 'job_agent.permission.revoked', 'automation_permission', $2, 'success')`,
           [user.id, row.id]
         );
+        if (row) await createApplicantNotification(client,user.id,"automation","Application automation permission revoked","Your advance-application permission has been revoked. Future automated submissions are not authorized.",{permissionId:row.id});
         return row;
       });
       if (!permission) return reply.code(404).send({ error: "Permission not found or already inactive." });

@@ -112,6 +112,33 @@ export async function registerTenantRoutes(app: FastifyInstance, pool: Pool): Pr
     }
   );
 
+  app.get<{Params:{workspaceId:string}}>("/workspaces/:workspaceId/members",{
+    schema:{params:{type:"object",required:["workspaceId"],properties:{workspaceId:{type:"string",format:"uuid"}}}}
+  },async(request,reply)=>{
+    const user=await loadSession(pool,request);if(!user)return reply.code(401).send({error:"Authentication required."});
+    const members=await withUserTransaction(pool,user.id,async client=>{
+      const access=await client.query("SELECT id FROM workspace_memberships WHERE workspace_id=$1 AND user_id=$2 AND status='active'",[request.params.workspaceId,user.id]);
+      if(!access.rowCount)return null;
+      const result=await client.query("SELECT m.user_id,m.role,m.status,m.joined_at,u.display_name,u.email FROM workspace_memberships m JOIN app_users u ON u.id=m.user_id WHERE m.workspace_id=$1 ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END,m.joined_at",[request.params.workspaceId]);
+      return result.rows;
+    });
+    if(!members)return reply.code(404).send({error:"Workspace not found or access denied."});
+    return reply.send({members});
+  });
+
+  app.get<{Params:{workspaceId:string}}>("/workspaces/:workspaceId/invitations",{
+    schema:{params:{type:"object",required:["workspaceId"],properties:{workspaceId:{type:"string",format:"uuid"}}}}
+  },async(request,reply)=>{
+    const user=await loadSession(pool,request);if(!user)return reply.code(401).send({error:"Authentication required."});
+    const invitations=await withUserTransaction(pool,user.id,async client=>{
+      const authority=await requireWorkspaceManager(client,request.params.workspaceId,user.id);if(!authority)return null;
+      const result=await client.query("SELECT id,invited_email,invited_role,expires_at,accepted_at,revoked_at,created_at FROM workspace_invitations WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 50",[request.params.workspaceId]);
+      return result.rows;
+    });
+    if(!invitations)return reply.code(403).send({error:"Workspace owner or admin permission is required."});
+    return reply.send({invitations});
+  });
+
   app.post<{ Params: { workspaceId: string }; Body: InviteBody }>(
     "/workspaces/:workspaceId/invitations",
     {

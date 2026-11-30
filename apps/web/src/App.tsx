@@ -1,5 +1,15 @@
 import { FormEvent, useEffect, useState } from "react";
+import { Capacitor } from "@capacitor/core";
 import ApplicantAutomation from "./ApplicantAutomation";
+import ResumeBuilder from "./ResumeBuilder";
+import PortfolioBuilder, { PublicPortfolioPage } from "./Portfolio";
+import JobSourceAdmin from "./JobSourceAdmin";
+import NotificationInbox from "./NotificationInbox";
+import SmartAssistant from "./SmartAssistant";
+import ReferralPanel from "./ReferralPanel";
+import OwnerReferralAdmin from "./OwnerReferralAdmin";
+import RecruitmentWorkspace from "./RecruitmentWorkspace";
+import ApplicantDataSharing from "./ApplicantDataSharing";
 import ThemeSettings from "./ThemeSettings";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
@@ -78,6 +88,7 @@ export default function App() {
   const [lostIdentityNewValue, setLostIdentityNewValue] = useState("");
   const [lostIdentityOtp, setLostIdentityOtp] = useState("");
   const [lostIdentityPending, setLostIdentityPending] = useState(false);
+  const [workspaceTab, setWorkspaceTab] = useState<"career"|"jobs"|"notifications"|"referrals"|"recruitment"|"sharing"|"sources">("career");
 
 
 
@@ -469,8 +480,11 @@ export default function App() {
     }
   }
 
+  if (window.location.pathname.startsWith("/p/")) return <PublicPortfolioPage slug={decodeURIComponent(window.location.pathname.slice(3))} />;
+
   return (
     <main className="shell">
+      {Capacitor.isNativePlatform() && !API_BASE && <div className="backend-setup-warning" role="status"><strong>Android development preview</strong><p>The backend API URL has not been configured in this build. Sign-in and live workspace features will work after a deployed HTTPS API URL is supplied to the Android build.</p></div>}
       <nav className="nav">
         <div className="brand"><span className="mark">F</span> FUTURECHANGE</div>
         <div className="nav-tools"><span className="nav-note">{owner?.role === "master_owner" ? "MASTER OWNER SECURITY" : "AI CAREER ASSISTANT"}</span><details className="owner-entry-menu"><summary>Settings</summary><div className="owner-entry-menu-content"><ThemeSettings /><button type="button" className="secondary" onClick={() => { setOwnerEntryOpen(value => !value); setPassword(""); setMessage(ownerEntryOpen ? "Sign in to your FutureChange account." : "Private Master Owner sign-in."); }}>{ownerEntryOpen ? "Return to account sign-in" : "Master Owner sign-in"}</button></div></details></div>
@@ -481,7 +495,7 @@ export default function App() {
         <p className="intro">
           {owner?.role === "master_owner"
             ? "Configure a separate security PIN for your FutureChange Master Owner account. Your PIN is sent only to the authenticated API and is never written into this interface's storage."
-            : "Sign in to manage your job-search preferences and advance permission for AI-assisted applications."}
+            : "Sign in to build your CV and portfolio, discover jobs, track applications and use your AI career workspace."}
         </p>
         {!owner ? (
           <>
@@ -662,25 +676,45 @@ export default function App() {
                 <button type="submit" disabled={busy}>{busy ? "Securing…" : "Create Master Owner PIN"}</button>
               </form>
             )}
-            <ApplicantAutomation />
+            <div className="workspace-tabs" role="tablist" aria-label="Owner workspace sections">
+              <button type="button" role="tab" aria-selected={workspaceTab==="career"} className={workspaceTab==="career"?"active":""} onClick={()=>setWorkspaceTab("career")}>CV &amp; Portfolio</button>
+              <button type="button" role="tab" aria-selected={workspaceTab==="jobs"} className={workspaceTab==="jobs"?"active":""} onClick={()=>setWorkspaceTab("jobs")}>Jobs &amp; Automation</button>
+              <button type="button" role="tab" aria-selected={workspaceTab==="notifications"} className={workspaceTab==="notifications"?"active":""} onClick={()=>setWorkspaceTab("notifications")}>Notifications</button>
+              <button type="button" role="tab" aria-selected={workspaceTab==="referrals"} className={workspaceTab==="referrals"?"active":""} onClick={()=>setWorkspaceTab("referrals")}>Referrals</button>
+              <button type="button" role="tab" aria-selected={workspaceTab==="recruitment"} className={workspaceTab==="recruitment"?"active":""} onClick={()=>setWorkspaceTab("recruitment")}>Recruitment</button>
+              <button type="button" role="tab" aria-selected={workspaceTab==="sources"} className={workspaceTab==="sources"?"active":""} onClick={()=>setWorkspaceTab("sources")}>Job Sources</button>
+            </div>
+            {workspaceTab==="career" && <><ResumeBuilder /><PortfolioBuilder /></>}
+            {workspaceTab==="jobs" && <ApplicantAutomation />}
+            {workspaceTab==="notifications" && <NotificationInbox />}
+            {workspaceTab==="referrals" && <OwnerReferralAdmin />}
+            {workspaceTab==="recruitment" && <RecruitmentWorkspace />}
+            {workspaceTab==="sources" && <JobSourceAdmin />}
             <button type="button" className="secondary" onClick={signOut} disabled={busy}>Sign out</button>
           </div> : <div className="applicant-session">
             <p className="session-note">Signed in as {owner.email}</p>
-            <ApplicantAutomation />
+            <div className="workspace-tabs" role="tablist" aria-label="Applicant workspace sections">
+              <button type="button" role="tab" aria-selected={workspaceTab==="career"} className={workspaceTab==="career"?"active":""} onClick={()=>setWorkspaceTab("career")}>CV &amp; Portfolio</button>
+              <button type="button" role="tab" aria-selected={workspaceTab==="jobs"} className={workspaceTab==="jobs"?"active":""} onClick={()=>setWorkspaceTab("jobs")}>Jobs &amp; Applications</button>
+              <button type="button" role="tab" aria-selected={workspaceTab==="notifications"} className={workspaceTab==="notifications"?"active":""} onClick={()=>setWorkspaceTab("notifications")}>Notifications</button>
+              <button type="button" role="tab" aria-selected={workspaceTab==="referrals"} className={workspaceTab==="referrals"?"active":""} onClick={()=>setWorkspaceTab("referrals")}>Referrals</button>
+              <button type="button" role="tab" aria-selected={workspaceTab==="recruitment"} className={workspaceTab==="recruitment"?"active":""} onClick={()=>setWorkspaceTab("recruitment")}>Recruitment</button>
+              <button type="button" role="tab" aria-selected={workspaceTab==="sharing"} className={workspaceTab==="sharing"?"active":""} onClick={()=>setWorkspaceTab("sharing")}>Data Sharing</button>
+            </div>
+            {workspaceTab==="career" && <><ResumeBuilder /><PortfolioBuilder /></>}
+            {workspaceTab==="jobs" && <ApplicantAutomation />}
+            {workspaceTab==="notifications" && <NotificationInbox />}
+            {workspaceTab==="referrals" && <ReferralPanel />}
+            {workspaceTab==="recruitment" && <RecruitmentWorkspace />}
+            {workspaceTab==="sharing" && <ApplicantDataSharing />}
             <button type="button" className="secondary" onClick={signOut} disabled={busy}>Sign out</button>
           </div>
         )}
         <p className="status-note" role="status">{message}</p>
         {owner?.role === "master_owner" && <p className="notice">Never share your password, PIN or recovery codes in chat, email, screenshots or source code. Current Owner credential and security-management actions require a fresh, single-use PIN grant. Future platform-administration mutations must receive the same backend enforcement before they are exposed.</p>}
       </section>
-      {owner && <aside className="assistant-dock" aria-label="FutureChange AI assistant">
-        <div className="assistant-dock-copy"><strong>FutureChange AI</strong><span>Application knowledge assistant · connection pending</span></div>
-        <div className="assistant-composer" aria-disabled="true">
-          <input type="text" disabled placeholder="Ask about your career workspace, applications or FutureChange…" aria-label="Ask FutureChange AI" />
-          <button type="button" disabled aria-label="Send message">↑</button>
-        </div>
-        <small>AI responses will be enabled when the authenticated assistant service is integrated. No messages are sent from this preview.</small>
-      </aside>}
+      {owner && <SmartAssistant />}
+
       <footer>FUTURECHANGE <span>·</span> SECURITY FOUNDATION <span>·</span> DEVELOPMENT PREVIEW</footer>
     </main>
   );

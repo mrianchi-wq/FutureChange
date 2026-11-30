@@ -1,0 +1,15 @@
+{
+  "id": "/",
+  "name": "FutureChange — Build Your Career. Shape Your Future.",
+  "short_name": "FutureChange",
+  "description": "Your AI career and recruitment workspace.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#101a33",
+  "theme_color": "#101a33",
+  "icons": [
+    { "src": "/futurechange-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
