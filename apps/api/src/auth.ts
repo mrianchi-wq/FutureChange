@@ -181,15 +181,36 @@ async function createSession(pool: Pool, userId: string): Promise<string> {
 }
 
 export async function loadSession(pool: Pool, request: FastifyRequest): Promise<SessionUser | null> {
-  const token = cookieValue(request, SESSION_COOKIE);
+  const authorization = request.headers.authorization;
+  const bearer = authorization?.startsWith("Bearer ") ? authorization.slice(7).trim() : null;
+  const token = bearer || cookieValue(request, SESSION_COOKIE);
   if (!token || token.length > 200) return null;
+
+  if (bearer) {
+    const result = await pool.query<SessionUser>(
+      `SELECT u.id, u.email, u.display_name, pr.role
+         FROM mobile_access_tokens a
+         JOIN auth_sessions s ON s.id = a.session_id
+         JOIN app_users u ON u.id = s.user_id
+         LEFT JOIN platform_roles pr ON pr.user_id = u.id AND pr.revoked_at IS NULL
+        WHERE a.token_hash = $1 AND a.expires_at > now()
+          AND s.revoked_at IS NULL AND s.expires_at > now()
+        LIMIT 1`,
+      [digest(token)]
+    );
+    if (!result.rows[0]) return null;
+    await pool.query(
+      "UPDATE auth_sessions SET last_seen_at = now() WHERE id = (SELECT session_id FROM mobile_access_tokens WHERE token_hash = $1)",
+      [digest(token)]
+    );
+    return result.rows[0];
+  }
 
   const result = await pool.query<SessionUser>(
     `SELECT u.id, u.email, u.display_name, pr.role
        FROM auth_sessions s
        JOIN app_users u ON u.id = s.user_id
-       LEFT JOIN platform_roles pr
-         ON pr.user_id = u.id AND pr.revoked_at IS NULL
+       LEFT JOIN platform_roles pr ON pr.user_id = u.id AND pr.revoked_at IS NULL
       WHERE s.token_hash = $1
         AND s.revoked_at IS NULL
         AND s.expires_at > now()
@@ -197,11 +218,7 @@ export async function loadSession(pool: Pool, request: FastifyRequest): Promise<
     [digest(token)]
   );
   if (!result.rows[0]) return null;
-
-  await pool.query(
-    "UPDATE auth_sessions SET last_seen_at = now() WHERE token_hash = $1",
-    [digest(token)]
-  );
+  await pool.query("UPDATE auth_sessions SET last_seen_at = now() WHERE token_hash = $1", [digest(token)]);
   return result.rows[0];
 }
 
@@ -422,6 +439,141 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
       });
     }
   );
+
+  // Native mobile authentication uses opaque bearer tokens. Access tokens
+  // expire after 15 minutes; refresh tokens rotate on every use and are stored
+  // only as SHA-256 digests in the database.
+  app.post<{ Body: AuthBody }>("/auth/mobile/login", {
+    config: { rateLimit: { max: 8, timeWindow: "15 minutes" } },
+    schema: { body: passwordBodySchema() }
+  }, async (request, reply) => {
+    const email = normalizeEmail(request.body.email);
+    if (!validEmail(email) || !validPassword(request.body.password)) {
+      return reply.code(401).send({ error: "Invalid email or password." });
+    }
+    const result = await pool.query<{
+      id: string; email: string; display_name: string | null; password_hash: string;
+      failed_login_count: number; locked_until: Date | null; role: string | null;
+    }>(
+      `SELECT u.id, u.email, u.display_name, c.password_hash,
+              c.failed_login_count, c.locked_until, pr.role
+         FROM app_users u JOIN user_credentials c ON c.user_id = u.id
+         LEFT JOIN platform_roles pr ON pr.user_id = u.id AND pr.revoked_at IS NULL
+        WHERE u.email = $1 LIMIT 1`,
+      [email]
+    );
+    const account = result.rows[0];
+    if (!account) {
+      await argon2.verify(dummyPasswordHash, request.body.password);
+      await pool.query("INSERT INTO audit_events (actor_user_id, action, target_type, outcome) VALUES (NULL, 'auth.mobile.login.failed', 'account', 'denied')");
+      return reply.code(401).send({ error: "Invalid email or password." });
+    }
+    const matches = await argon2.verify(account.password_hash, request.body.password);
+    if (account.locked_until && account.locked_until.getTime() > Date.now()) {
+      return reply.code(401).send({ error: "Invalid email or password." });
+    }
+    if (!matches) {
+      await pool.query(
+        `UPDATE user_credentials SET failed_login_count = CASE WHEN updated_at < now() - interval '15 minutes' THEN 1 ELSE failed_login_count + 1 END,
+          locked_until = CASE WHEN (CASE WHEN updated_at < now() - interval '15 minutes' THEN 1 ELSE failed_login_count + 1 END) >= 10
+            THEN now() + interval '15 minutes' ELSE NULL END, updated_at = now() WHERE user_id = $1`,
+        [account.id]
+      );
+      await pool.query("INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'auth.mobile.login.failed', 'user', $1, 'denied')", [account.id]);
+      return reply.code(401).send({ error: "Invalid email or password." });
+    }
+    const unlocked = await pool.query("UPDATE user_credentials SET failed_login_count = 0, locked_until = NULL, updated_at = now() WHERE user_id = $1 AND (locked_until IS NULL OR locked_until <= now()) RETURNING user_id", [account.id]);
+    if (!unlocked.rowCount) return reply.code(401).send({ error: "Invalid email or password." });
+
+    const accessToken = randomBytes(32).toString("base64url");
+    const refreshToken = randomBytes(48).toString("base64url");
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const session = await client.query<{ id: string }>(
+        "INSERT INTO auth_sessions (user_id, token_hash, expires_at, user_agent) VALUES ($1, $2, now() + interval '30 days', $3) RETURNING id",
+        [account.id, digest(refreshToken), request.headers["user-agent"]?.slice(0, 500) ?? null]
+      );
+      await client.query("INSERT INTO mobile_access_tokens (session_id, token_hash, expires_at) VALUES ($1, $2, now() + interval '15 minutes')", [session.rows[0].id, digest(accessToken)]);
+      await client.query("INSERT INTO mobile_refresh_tokens (session_id, token_hash, expires_at) VALUES ($1, $2, now() + interval '30 days')", [session.rows[0].id, digest(refreshToken)]);
+      await client.query("INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'auth.mobile.login.succeeded', 'user', $1, 'success')", [account.id]);
+      await client.query("COMMIT");
+    } catch (error) {
+      try { await client.query("ROLLBACK"); } catch { /* original error is retained */ }
+      throw error;
+    } finally {
+      client.release();
+    }
+    return reply.send({
+      accessToken, refreshToken, tokenType: "Bearer",
+      expiresInSeconds: 900, refreshExpiresInSeconds: 2592000,
+      user: { id: account.id, email: account.email, displayName: account.display_name, role: account.role }
+    });
+  });
+
+  app.post<{ Body: { refreshToken: string } }>("/auth/mobile/refresh", {
+    config: { rateLimit: { max: 30, timeWindow: "15 minutes" } },
+    schema: { body: { type: "object", additionalProperties: false, required: ["refreshToken"], properties: { refreshToken: { type: "string", minLength: 40, maxLength: 200 } } } }
+  }, async (request, reply) => {
+    const oldHash = digest(request.body.refreshToken);
+    const client = await pool.connect();
+    let response: { accessToken: string; refreshToken: string } | null = null;
+    let denied = false;
+    try {
+      await client.query("BEGIN");
+      const found = await client.query<{ id: string; session_id: string; user_id: string; used_at: Date | null; revoked_at: Date | null; expires_at: Date; session_revoked_at: Date | null }>(
+        `SELECT r.id, r.session_id, s.user_id, r.used_at, r.revoked_at, r.expires_at, s.revoked_at AS session_revoked_at
+           FROM mobile_refresh_tokens r JOIN auth_sessions s ON s.id = r.session_id
+          WHERE r.token_hash = $1 FOR UPDATE OF r, s`, [oldHash]
+      );
+      const token = found.rows[0];
+      if (!token || token.revoked_at || token.session_revoked_at || token.expires_at.getTime() <= Date.now()) {
+        denied = true;
+      } else if (token.used_at) {
+        // Reuse of a rotated token indicates theft: revoke the entire device session.
+        await client.query("UPDATE auth_sessions SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL", [token.session_id]);
+        await client.query("UPDATE mobile_refresh_tokens SET revoked_at = now() WHERE session_id = $1 AND revoked_at IS NULL", [token.session_id]);
+        await client.query("DELETE FROM mobile_access_tokens WHERE session_id = $1", [token.session_id]);
+        await client.query("INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'auth.mobile.refresh.reuse_detected', 'session', $2, 'denied')", [token.user_id, token.session_id]);
+        denied = true;
+      } else {
+        const accessToken = randomBytes(32).toString("base64url");
+        const refreshToken = randomBytes(48).toString("base64url");
+        await client.query("UPDATE mobile_refresh_tokens SET used_at = now() WHERE id = $1 AND used_at IS NULL", [token.id]);
+        await client.query("UPDATE auth_sessions SET expires_at = now() + interval '30 days', last_seen_at = now() WHERE id = $1", [token.session_id]);
+        await client.query("INSERT INTO mobile_access_tokens (session_id, token_hash, expires_at) VALUES ($1, $2, now() + interval '15 minutes')", [token.session_id, digest(accessToken)]);
+        await client.query("INSERT INTO mobile_refresh_tokens (session_id, token_hash, expires_at) VALUES ($1, $2, now() + interval '30 days')", [token.session_id, digest(refreshToken)]);
+        response = { accessToken, refreshToken };
+      }
+      await client.query("COMMIT");
+    } catch (error) {
+      try { await client.query("ROLLBACK"); } catch { /* original error is retained */ }
+      throw error;
+    } finally {
+      client.release();
+    }
+    if (denied || !response) return reply.code(401).send({ error: "Mobile session is invalid. Sign in again." });
+    return reply.send({ ...response, tokenType: "Bearer", expiresInSeconds: 900, refreshExpiresInSeconds: 2592000 });
+  });
+
+  app.post<{ Body: { refreshToken: string } }>("/auth/mobile/logout", {
+    schema: { body: { type: "object", additionalProperties: false, required: ["refreshToken"], properties: { refreshToken: { type: "string", minLength: 40, maxLength: 200 } } } }
+  }, async (request, reply) => {
+    await pool.query(
+      `UPDATE auth_sessions SET revoked_at = now()
+        WHERE id = (SELECT session_id FROM mobile_refresh_tokens WHERE token_hash = $1)
+          AND revoked_at IS NULL`, [digest(request.body.refreshToken)]
+    );
+    await pool.query(
+      "UPDATE mobile_refresh_tokens SET revoked_at = now() WHERE session_id = (SELECT session_id FROM mobile_refresh_tokens WHERE token_hash = $1) AND revoked_at IS NULL",
+      [digest(request.body.refreshToken)]
+    );
+    await pool.query(
+      "DELETE FROM mobile_access_tokens WHERE session_id = (SELECT session_id FROM mobile_refresh_tokens WHERE token_hash = $1)",
+      [digest(request.body.refreshToken)]
+    );
+    return reply.code(204).send();
+  });
 
   app.get("/auth/owner/security-pin/status", async (request, reply) => {
     const owner = await loadSession(pool, request);
