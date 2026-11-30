@@ -11,6 +11,10 @@ on:
       - stage-2-security-foundation
       - stage-2.1-security-hardening
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
