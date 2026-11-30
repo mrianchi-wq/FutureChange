@@ -305,6 +305,101 @@ export async function registerAuthRoutes(app: FastifyInstance, pool: Pool): Prom
     }
   );
 
+  // Dedicated Master Owner sign-in. Owner credentials never authenticate through
+  // the ordinary applicant login endpoint.
+  app.post<{ Body: AuthBody }>(
+    "/auth/owner/login",
+    {
+      config: { rateLimit: { max: 5, timeWindow: "15 minutes" } },
+      schema: { body: passwordBodySchema() }
+    },
+    async (request, reply) => {
+      const email = normalizeEmail(request.body.email);
+      if (!validEmail(email) || !validPassword(request.body.password)) {
+        await argon2.verify(dummyPasswordHash, request.body.password).catch(() => false);
+        return reply.code(401).send({ error: "Invalid email or password." });
+      }
+      const result = await pool.query<{
+        id: string; email: string; display_name: string | null; password_hash: string;
+        failed_login_count: number; locked_until: Date | null; role: string | null;
+      }>(
+        `SELECT u.id, u.email, u.display_name, c.password_hash,
+                c.failed_login_count, c.locked_until, pr.role
+           FROM app_users u
+           JOIN user_credentials c ON c.user_id = u.id
+           JOIN platform_roles pr ON pr.user_id = u.id
+          WHERE u.email = $1 AND pr.role = 'master_owner' AND pr.revoked_at IS NULL
+          LIMIT 1`,
+        [email]
+      );
+      const account = result.rows[0];
+      if (!account) {
+        await argon2.verify(dummyPasswordHash, request.body.password);
+        await pool.query(
+          "INSERT INTO audit_events (actor_user_id, action, target_type, outcome) VALUES (NULL, 'owner.login.failed', 'owner_account', 'denied')"
+        );
+        return reply.code(401).send({ error: "Invalid email or password." });
+      }
+      const matches = await argon2.verify(account.password_hash, request.body.password);
+      if (account.locked_until && account.locked_until.getTime() > Date.now()) {
+        await pool.query(
+          "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'owner.login.locked', 'user', $1, 'denied')",
+          [account.id]
+        );
+        return reply.code(401).send({ error: "Invalid email or password." });
+      }
+      if (!matches) {
+        await pool.query(
+          `UPDATE user_credentials
+              SET failed_login_count = CASE
+                    WHEN updated_at < now() - interval '15 minutes' THEN 1
+                    ELSE failed_login_count + 1
+                  END,
+                  locked_until = CASE
+                    WHEN (CASE WHEN updated_at < now() - interval '15 minutes' THEN 1 ELSE failed_login_count + 1 END) >= 10
+                    THEN now() + interval '15 minutes' ELSE NULL END,
+                  updated_at = now()
+            WHERE user_id = $1`,
+          [account.id]
+        );
+        await pool.query(
+          "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'owner.login.failed', 'user', $1, 'denied')",
+          [account.id]
+        );
+        return reply.code(401).send({ error: "Invalid email or password." });
+      }
+      if (account.role === "master_owner") {
+        await pool.query(
+          "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'auth.login.owner_route_required', 'user', $1, 'denied')",
+          [account.id]
+        );
+        return genericFailure();
+      }
+      const unlocked = await pool.query<{ user_id: string }>(
+        `UPDATE user_credentials SET failed_login_count = 0, locked_until = NULL, updated_at = now()
+          WHERE user_id = $1 AND (locked_until IS NULL OR locked_until <= now())
+          RETURNING user_id`,
+        [account.id]
+      );
+      if (!unlocked.rowCount) {
+        await pool.query(
+          "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'owner.login.locked', 'user', $1, 'denied')",
+          [account.id]
+        );
+        return reply.code(401).send({ error: "Invalid email or password." });
+      }
+      await pool.query(
+        "INSERT INTO audit_events (actor_user_id, action, target_type, target_id, outcome) VALUES ($1, 'owner.login.succeeded', 'user', $1, 'success')",
+        [account.id]
+      );
+      const token = await createSession(pool, account.id);
+      setSessionCookie(reply, token);
+      return reply.send({
+        user: { id: account.id, email: account.email, displayName: account.display_name, role: "master_owner" }
+      });
+    }
+  );
+
   app.post<{ Body: AuthBody }>(
     "/auth/login",
     {
