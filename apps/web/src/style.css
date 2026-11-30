@@ -247,3 +247,13 @@ footer span,.application-card a { color:var(--fc-accent); }
   .resume-builder button, .resume-builder .status-note { display: none !important; }
   .resume-builder input, .resume-builder textarea { border: 0 !important; color: black !important; resize: none; }
 }
+
+
+.portfolio-builder { margin-top: 1.25rem; }
+.public-portfolio { min-height: 100vh; padding: clamp(1.5rem, 5vw, 4rem); background: #0b1428; color: #f4f7ff; }
+.public-portfolio header { max-width: 900px; margin: 0 auto 2rem; padding: 2rem 0; }
+.public-portfolio header > p:first-child { letter-spacing: .18em; opacity: .7; font-size: .8rem; }
+.public-portfolio h1 { font-size: clamp(2rem, 6vw, 4rem); margin: .5rem 0; }
+.public-portfolio section { max-width: 900px; margin: auto; display: grid; gap: 1rem; }
+.public-portfolio article { padding: 1.25rem; border: 1px solid rgba(255,255,255,.16); border-radius: 1rem; background: rgba(255,255,255,.05); }
+.public-portfolio footer { max-width: 900px; margin: 2rem auto; opacity: .65; }
