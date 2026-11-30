@@ -787,3 +787,30 @@ test("Master Owner offline recovery code is consumed once and rejects replay", a
   }
 });
 
+
+
+test("Owner action grant discards its database connection when rollback fails", async () => {
+  let releaseError: Error | undefined;
+  const query = async (sql: string) => {
+    if (sql === "BEGIN") return { rows: [], rowCount: 1 };
+    if (sql.includes("FROM auth_sessions s")) {
+      return { rows: [{ id: "owner-1", email: "owner@example.com", display_name: "Owner", role: "master_owner" }], rowCount: 1 };
+    }
+    if (sql === "ROLLBACK") throw new Error("connection is unusable");
+    throw new Error("forced transaction failure");
+  };
+  const poolStub = {
+    query,
+    connect: async () => ({ query, release: (error?: Error) => { releaseError = error; } })
+  } as unknown as Pool;
+  const request = {
+    headers: { cookie: "fc_session=session-token; fc_owner_action=one-time-token" }
+  } as unknown as import("fastify").FastifyRequest;
+  const reply = { header: () => undefined } as unknown as import("fastify").FastifyReply;
+
+  await assert.rejects(
+    consumeOwnerActionGrant(poolStub, request, reply, "platform.settings.manage"),
+    /forced transaction failure/
+  );
+  assert.match(releaseError?.message ?? "", /discard connection/);
+});
