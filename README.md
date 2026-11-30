@@ -43,6 +43,8 @@ Node.js 22+, npm 10+, Java 17 and Android SDK for Android builds. Docker is opti
 ## Local setup
 
 1. Copy `.env.example` to `.env` and review every value.
+2. Start the local full stack with `docker compose up --build`. The migration service applies unapplied SQL migrations in order; open `http://localhost:8080` for the web app and `http://localhost:4000/health` for the API.
+3. Stop the stack with `docker compose down` (use `docker compose down -v` only if you intentionally want to delete the local PostgreSQL volume).
 2. Install dependencies: `npm install`.
 3. Configure `DATABASE_URL` for the API and apply migrations 001–017 to a development database.
 4. Run web and API in development: `npm run dev`.
