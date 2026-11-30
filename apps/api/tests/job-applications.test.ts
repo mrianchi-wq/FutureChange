@@ -26,6 +26,12 @@ function fixture(options: { authenticated?: boolean; permissionFound?: boolean }
           // No matching row means this application does not belong to the authenticated applicant.
           return { rows: [], rowCount: 0 };
         }
+        if (sql.includes("INSERT INTO job_application_records")) {
+          return { rows: [{ id: "30000000-0000-4000-8000-000000000001", job_title: params?.[1], employer_name: params?.[2], job_location: params?.[3], job_url: params?.[4], status: "submitted", submission_mode: "manual", submitted_at: new Date(), updated_at: new Date() }], rowCount: 1 };
+        }
+        if (sql.includes("UPDATE job_application_records")) {
+          return { rows: [{ id: params?.[0], job_title: "Recruitment Assistant", status: params?.[2], updated_at: new Date() }], rowCount: 1 };
+        }
         if (sql.includes("INSERT INTO applicant_automation_permissions")) {
           return { rows: [{
             id: PERMISSION_ID, status: "active", consent_version: JOB_AGENT_CONSENT_VERSION,
@@ -228,5 +234,54 @@ test("job matching requires an authenticated applicant and active permission", a
     });
     assert.equal(response.statusCode, 409);
     assert.match(response.json().error, /active advance-application permission/i);
+  } finally { await app.close(); }
+});
+
+test("applicant can record an application they submitted themselves", async () => {
+  const stub = fixture();
+  const app = await appFor(stub.pool);
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/job-applications/manual",
+      headers: { cookie: "fc_session=valid-session" },
+      payload: { jobTitle: "Recruitment Assistant", employerName: "Example Ltd", jobLocation: "Remote", jobUrl: "https://example.com/jobs/1" }
+    });
+    assert.equal(response.statusCode, 201);
+    assert.equal(response.json().application.submission_mode, "manual");
+    const insert = stub.statements.find(x => x.sql.includes("INSERT INTO job_application_records"));
+    assert.equal(insert?.params?.[0], USER_ID);
+    assert.equal(insert?.params?.[1], "Recruitment Assistant");
+    assert.ok(stub.statements.some(x => x.sql.includes("manual_application_recorded")));
+    assert.ok(stub.statements.some(x => x.sql.includes("INSERT INTO applicant_notifications")));
+  } finally { await app.close(); }
+});
+
+test("manual application status updates are recorded with an applicant notification", async () => {
+  const stub = fixture();
+  const app = await appFor(stub.pool);
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/job-applications/30000000-0000-4000-8000-000000000001/status",
+      headers: { cookie: "fc_session=valid-session" },
+      payload: { status: "interview_requested", note: "Interview invitation received by email." }
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.json().application.status, "interview_requested");
+    const update = stub.statements.find(x => x.sql.includes("UPDATE job_application_records"));
+    assert.deepEqual(update?.params, ["30000000-0000-4000-8000-000000000001", USER_ID, "interview_requested"]);
+    assert.ok(stub.statements.some(x => x.sql.includes("applicant_status_update")));
+    assert.ok(stub.statements.some(x => x.sql.includes("INSERT INTO applicant_notifications")));
+  } finally { await app.close(); }
+});
+
+test("manual application tracking requires authentication", async () => {
+  const stub = fixture({ authenticated: false });
+  const app = await appFor(stub.pool);
+  try {
+    const response = await app.inject({ method: "POST", url: "/job-applications/manual", payload: { jobTitle: "Recruitment Assistant" } });
+    assert.equal(response.statusCode, 401);
+    assert.equal(stub.statements.length, 0);
   } finally { await app.close(); }
 });
