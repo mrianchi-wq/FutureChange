@@ -6,13 +6,30 @@ const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
 
 type OwnerUser = { id: string; email: string; displayName: string; role: string };
 
+let csrfToken: string | null = null;
+
+async function ensureCsrfToken(): Promise<string> {
+  if (csrfToken) return csrfToken;
+  const response = await fetch(`${API_BASE}/auth/csrf`, { credentials: "include" });
+  const data = await response.json().catch(() => null);
+  if (!response.ok || typeof data?.token !== "string") throw new Error("Secure request initialization failed. Refresh and try again.");
+  csrfToken = data.token;
+  return csrfToken;
+}
+
 async function apiRequest(path: string, body?: Record<string, string>) {
+  const headers: Record<string, string> = {};
+  if (body !== undefined) {
+    headers["Content-Type"] = "application/json";
+    headers["x-csrf-token"] = await ensureCsrfToken();
+  }
   const response = await fetch(`${API_BASE}${path}`, {
     method: body !== undefined ? "POST" : "GET",
     credentials: "include",
-    headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
+    headers: body !== undefined ? headers : undefined,
     body: body !== undefined ? JSON.stringify(body) : undefined
   });
+  if (response.status === 403 && body !== undefined) csrfToken = null;
   const data = response.status === 204 ? null : await response.json().catch(() => null);
   return { response, data };
 }
