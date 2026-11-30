@@ -13,6 +13,7 @@ FutureChange is being developed as a global AI Career & Recruitment Technology p
 - Workspace/organization onboarding, invitations, individual data-access consent and applicant-controlled advance job-application permission foundations are implemented.
 - Deterministic job matching uses only reviewed sources explicitly permitted by an applicant. Automatic submission is **not enabled**; submission workers and supported integrations are not yet implemented.
 - CI checks TypeScript, API tests, API/web builds, and migrations against a disposable PostgreSQL 16 database. CodeQL scans the hardening branch.
+- Capacitor Android preview builds are generated in GitHub Actions from the same React app. Mobile login uses short-lived bearer access tokens and rotating refresh tokens; the app stores credentials using Android Keystore-backed secure storage.
 
 ## Not production-ready
 
@@ -20,7 +21,7 @@ FutureChange is being developed as a global AI Career & Recruitment Technology p
 - Complete CSRF/origin protection, shared production rate limiting, backup/restore testing and independent security review remain release blockers.
 - No persistent production database, cloud hosting, object storage, email/push provider, payment provider, or AI provider has been provisioned or connected.
 - Recruitment operations, CV/document storage and intelligence, subscriptions, payments, immutable financial ledger, referral payout lifecycle, AI orchestration and notification services remain under development.
-- There is currently **no Android project or APK** in this repository. The Android framework decision is still open. The Android app must use the same authenticated API and data ownership rules as the web application.
+- The generated Android project is not committed to the repository; GitHub Actions creates it reproducibly with Capacitor. An installable **debug preview APK** and web static-build artifacts are produced by CI, but no signed production APK has been released. The Android app uses the same API and data ownership rules as the web application.
 - A release APK must be signed with an owner-controlled Android signing key. Never commit a keystore, signing password, API key or production secret to this repository or chat.
 
 ## Repository structure
