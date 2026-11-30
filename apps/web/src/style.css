@@ -341,3 +341,13 @@ footer span,.application-card a { color:var(--fc-accent); }
   .workspace-tabs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
   .workspace-tabs button { text-align:center; padding:10px 6px; font-size:.88rem; }
 }
+
+
+.assistant-conversation-tools { display:flex; gap:.5rem; align-items:center; }
+.assistant-conversation-tools select { flex:1; min-width:0; }
+.assistant-conversation-tools button { flex:0 0 auto; white-space:nowrap; }
+@media(max-width:600px) {
+  .assistant-conversation-tools { align-items:stretch; }
+  .assistant-conversation-tools select { font-size:.85rem; }
+  .assistant-conversation-tools button { padding:.55rem .7rem; }
+}
