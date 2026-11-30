@@ -327,6 +327,7 @@ export default function App() {
       const { response, data } = await apiRequest("/auth/owner/account");
       if (!response.ok) throw new Error(data?.error ?? "Could not load Owner identity.");
       setOwnerIdentity(data);
+      setOwner(current => current ? { ...current, email: data.email } : current);
       setMessage("Owner identity details loaded.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not load Owner identity.");
