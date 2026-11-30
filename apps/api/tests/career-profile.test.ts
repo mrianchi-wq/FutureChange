@@ -95,7 +95,7 @@ test("career profile saves only under the verified session user and audits the c
 });
 
 test("career profile rejects caller-supplied ownership fields and unsafe links", async () => {
-  const { app } = await buildApp();
+  const { app, statements } = await buildApp();
   try {
     const ownership = await app.inject({
       method: "PUT", url: "/career-profile",
