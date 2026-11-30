@@ -7,7 +7,7 @@ Keep the existing FutureChange Google AI Studio work and the GitHub source repos
 **Repository:** `mrianchi-wq/FutureChange`  
 **Development branch:** `feature/stage-a-cv-resume-engine` (based on the Master Owner security branch). Check GitHub for its latest commit before syncing; `main` remains preserved.
 
-This guide is a safety procedure, not proof that an AI Studio connection already exists. The GitHub repository is not currently verified as linked to the user's AI Studio workspace. Do not import or overwrite the original AI Studio project until its current files have been backed up and compared.
+This guide is a safety procedure, not proof that an AI Studio connection already exists. Google AI Studio Build Mode supports connecting an app to an existing GitHub repository and pulling updates through its GitHub settings. The current FutureChange repo is not yet verified as linked to the user's existing AI Studio project. Before connecting, back up the current AI Studio project and compare its files; do not overwrite it blindly.
 
 ## Important rules
 
